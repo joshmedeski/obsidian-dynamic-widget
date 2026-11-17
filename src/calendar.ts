@@ -5,6 +5,9 @@ type ExecFile = typeof import("node:child_process").execFile;
 const ICAL_BINARY = "/Users/joshmedeski/go/bin/ical";
 const FETCH_TIMEOUT_MS = 3000;
 const CACHE_TTL_MS = 30_000;
+const CALENDAR_RENAMES: Record<string, string> = {
+  "B655D178-ABB0-4664-8BE0-FE5CF4CC312A": "Nutiliti",
+};
 
 export type CalendarAttendee = {
   name: string;
@@ -29,6 +32,7 @@ export type CalendarEvent = {
 type IcalEventJson = {
   id: string;
   title: string;
+  calendar_id?: string;
   start_date: string;
   end_date: string;
   all_day: boolean;
@@ -119,7 +123,7 @@ function parseEvents(stdout: string): CalendarEvent[] {
       startDate: new Date(ev.start_date),
       endDate: new Date(ev.end_date),
       allDay: ev.all_day,
-      calendar: ev.calendar,
+      calendar: (ev.calendar_id && CALENDAR_RENAMES[ev.calendar_id]) || ev.calendar,
       location: ev.location,
       status: ev.status,
       availability: ev.availability,
@@ -137,12 +141,21 @@ function parseEvents(stdout: string): CalendarEvent[] {
   return events;
 }
 
-export async function fetchEventsForDate(
+export function fetchEventsForDate(
   date: Date,
+): Promise<CalendarEvent[] | null> {
+  return fetchEventsInRange(date, date);
+}
+
+export async function fetchEventsInRange(
+  from: Date,
+  to: Date,
 ): Promise<CalendarEvent[] | null> {
   if (!Platform.isDesktopApp || !Platform.isMacOS) return null;
 
-  const key = formatDate(date);
+  const fromKey = formatDate(from);
+  const toKey = formatDate(to);
+  const key = `${fromKey}|${toKey}`;
   const now = Date.now();
   const cached = cache.get(key);
   if (cached && cached.expiresAt > now) {
@@ -150,7 +163,7 @@ export async function fetchEventsForDate(
   }
 
   try {
-    const stdout = await runIcal(key, key);
+    const stdout = await runIcal(fromKey, toKey);
     const events = parseEvents(stdout);
     cache.set(key, { events, expiresAt: now + CACHE_TTL_MS });
     return events;

@@ -84,13 +84,16 @@ export function normalizeAreasFrontmatter(
   return typeof areas === "string" ? [areas] : areas;
 }
 
-/**
- * The `icon` frontmatter of an area note, when that area exists and declares
- * one. Lets an item with no icon of its own inherit its area's.
- */
+export function resolveAreaFile(app: App, name: string): TFile | null {
+  return (
+    app.vault.getFileByPath(`Areas/${name}.md`) ??
+    app.metadataCache.getFirstLinkpathDest(name, "")
+  );
+}
+
 export function areaIcon(app: App, areaName: string): string | undefined {
-  const file = app.vault.getAbstractFileByPath(`Areas/${areaName}.md`);
-  if (!(file instanceof TFile)) return undefined;
+  const file = resolveAreaFile(app, areaName);
+  if (!file) return undefined;
   const icon = app.metadataCache.getFileCache(file)?.frontmatter?.icon;
   return typeof icon === "string" && icon.length > 0 ? icon : undefined;
 }
@@ -127,27 +130,12 @@ export function isFilePrivate(app: App, file: TFile): boolean {
   return false;
 }
 
-/**
- * Areas declare which calendars belong to them via a `calendars` frontmatter
- * key, so the mapping lives in the vault rather than in plugin settings:
- *
- *   Areas/Family.md
- *   ---
- *   calendars:
- *     - Josh/Diane
- *   ---
- *
- * Returns the area names owning `calendarName`, matched case-insensitively so
- * a rename that only changes capitalization in Calendar.app still resolves.
- * More than one area may claim the same calendar.
- */
 export function areasForCalendar(app: App, calendarName: string): string[] {
   const wanted = calendarName.trim().toLowerCase();
   if (!wanted) return [];
 
   const matches: string[] = [];
-  for (const file of app.vault.getFiles()) {
-    if (!file.path.startsWith("Areas/") || file.extension !== "md") continue;
+  for (const file of app.vault.getMarkdownFiles()) {
 
     const calendars = app.metadataCache.getFileCache(file)?.frontmatter
       ?.calendars;

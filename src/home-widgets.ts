@@ -1,4 +1,5 @@
 import type { App, TFile } from "obsidian";
+import { appendAreaPills, areaColor, noteAreas } from "./area-pill";
 import { areaOrder, getAreaAncestors } from "./areas-hierarchy";
 import { type CalendarEvent, fetchEventsForDate } from "./calendar";
 import type DynamicWidgetPlugin from "./main";
@@ -12,7 +13,6 @@ import {
   formatRelativeDeadline,
   isFilePrivate,
   isSameLocalDay,
-  isValidHex,
   noteBullet,
   onMiddleClick,
   openInTab,
@@ -151,18 +151,6 @@ function firstArea(app: App, file: TFile): string | undefined {
   return links(frontmatter(app, file).areas)[0];
 }
 
-function areaColor(ctx: WidgetContext, area: string | undefined): string | null {
-  if (!area) return null;
-  for (const name of [area, ...getAreaAncestors(ctx.app, area)]) {
-    const file = areaFile(ctx.app, name);
-    if (!file) continue;
-    if (isPrivate(ctx, file)) return null;
-    const color = frontmatter(ctx.app, file).color;
-    if (isValidHex(color)) return color.trim();
-  }
-  return null;
-}
-
 function areaRank(app: App, order: Map<string, number>, area: string | undefined): number {
   if (!area) return Number.POSITIVE_INFINITY;
   const known = [area, ...getAreaAncestors(app, area)].find((name) => order.has(name));
@@ -199,7 +187,12 @@ function listRow(
   const li = ul.createEl("li", { cls: "dw-list-item is-row" });
   li.style.setProperty("--emoji-bullet", `"${bullet}"`);
   li.createEl("a", { text: title(ctx, file), cls: "dw-list-title" });
-  if (meta) li.createDiv({ text: meta, cls: "dw-list-meta" });
+  const areas = noteAreas(ctx.app, file);
+  if (meta || areas.length > 0) {
+    const metaEl = li.createDiv("dw-list-meta");
+    if (meta) metaEl.createSpan({ text: meta });
+    appendAreaPills(metaEl, ctx.app, areas, ctx.plugin.privateMode);
+  }
   makeOpenable(ctx, li, file);
   return li;
 }
@@ -211,6 +204,7 @@ function fileList(
   meta: (file: TFile) => string | undefined,
   empty: string,
   limit = LIST_LIMIT,
+  onMore?: () => void,
 ): void {
   if (files.length === 0) {
     el.createEl("p", { text: empty, cls: "home-widget-empty" });
@@ -219,7 +213,11 @@ function fileList(
   const ul = el.createEl("ul", { cls: "dw-list" });
   for (const file of files.slice(0, limit)) listRow(ctx, ul, file, meta(file));
   if (files.length > limit) {
-    el.createDiv({ text: `+${files.length - limit} more`, cls: "home-widget-more" });
+    const more = el.createDiv({ text: `+${files.length - limit} more`, cls: "home-widget-more" });
+    if (onMore) {
+      more.addClass("is-clickable");
+      more.addEventListener("click", onMore);
+    }
   }
 }
 
@@ -229,7 +227,7 @@ function projectRow(
   file: TFile,
 ): { tags: HTMLElement; sub: HTMLElement } {
   const row = list.createDiv("home-project");
-  const color = areaColor(ctx, firstArea(ctx.app, file));
+  const color = areaColor(ctx.app, firstArea(ctx.app, file), ctx.plugin.privateMode);
   if (color) row.style.setProperty("--area-color", color);
   makeOpenable(ctx, row, file);
 
@@ -324,7 +322,7 @@ const projects: HomeWidget = {
         );
       }
 
-      if (area) tags.createSpan({ text: area, cls: "home-project-area" });
+      if (area) appendAreaPills(tags, app, [area], ctx.plugin.privateMode);
       const deadline = formatRelativeDeadline(frontmatter(app, file).deadline as string);
       if (deadline) tags.createSpan({ text: deadline, cls: "home-project-tag" });
 
@@ -481,6 +479,7 @@ const recentEvents: HomeWidget = {
   id: "events",
   title: "🗓️ Recent Events",
   column: "side",
+  onTitleClick: (ctx) => void ctx.plugin.activateCalendarView(),
   render(el, ctx) {
     const { app } = ctx;
     const now = Date.now();
@@ -499,6 +498,8 @@ const recentEvents: HomeWidget = {
         return [formatEventNoteWhen(date, hasTime), people.slice(0, 3).join(", ")].filter(Boolean).join(" · ");
       },
       "No past events.",
+      LIST_LIMIT,
+      () => void ctx.plugin.activateCalendarView(),
     );
   },
 };
@@ -574,7 +575,7 @@ const rediscover: HomeWidget = {
       const { tags, sub } = projectRow(ctx, list, file);
       sub.setText(`added ${ago(file.stat.ctime)}`);
       const area = firstArea(app, file);
-      if (area) tags.createSpan({ text: area, cls: "home-project-area" });
+      if (area) appendAreaPills(tags, app, [area], ctx.plugin.privateMode);
       const type = frontmatter(app, file).type;
       if (typeof type === "string") tags.createSpan({ text: type, cls: "home-project-tag" });
     }

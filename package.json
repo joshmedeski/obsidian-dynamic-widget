@@ -5,7 +5,7 @@
     "dev": "vite build --watch --mode development",
     "build": "npm run check && vite build --mode production",
     "check": "tsc -noEmit -skipLibCheck",
-    "test": "node --no-warnings scripts/check-area-graph.ts"
+    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-month-grid.ts"
   },
   "devDependencies": {
     "@types/d3-force": "^3.0.10",

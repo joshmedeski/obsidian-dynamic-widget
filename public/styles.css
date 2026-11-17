@@ -1443,6 +1443,14 @@
   margin-top: 0.5rem;
 }
 
+.home-widget-more.is-clickable {
+  cursor: pointer;
+}
+
+.home-widget-more.is-clickable:hover {
+  color: var(--text-normal);
+}
+
 .home-widget .dw-list {
   --dw-row-inset-x: 0.4em;
   --dw-row-inset-y: 0.25em;
@@ -1529,16 +1537,27 @@
   align-items: center;
 }
 
-.home-project-area,
+.area-pill,
 .home-project-tag {
   padding: 0.1em 0.6em;
   border-radius: 999px;
   white-space: nowrap;
 }
 
-.home-project-area {
-  color: var(--area-color);
-  background: color-mix(in oklch, var(--area-color) 15%, transparent);
+.area-pill {
+  color: var(--area-color, var(--text-muted));
+  background: color-mix(in oklch, var(--area-color, var(--text-muted)) 15%, transparent);
+}
+
+.dw-list-meta:has(> .area-pill) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4em;
+}
+
+.dw-list-meta .area-pill {
+  padding: 0 0.5em;
 }
 
 .home-project-tag {
@@ -1744,4 +1763,88 @@
 
 .home-heatmap-cell.is-clickable:hover {
   outline: 2px solid var(--text-accent);
+}
+
+.calendar-month-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.calendar-month-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calendar-month-header h2 {
+  margin: 0;
+}
+
+.calendar-month-nav {
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.calendar-month-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto;
+  grid-auto-rows: minmax(6rem, 1fr);
+}
+
+.calendar-month-grid > div {
+  padding: var(--size-4-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.calendar-month-day {
+  outline: 1px solid var(--background-modifier-border);
+  outline-offset: -0.5px;
+}
+
+.calendar-month-grid > .calendar-month-weekday {
+  font-size: var(--font-smaller);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.calendar-month-day {
+  cursor: pointer;
+}
+
+.calendar-month-day:hover {
+  background: var(--background-modifier-hover);
+}
+
+.calendar-month-date {
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-bold);
+  font-variant-numeric: tabular-nums;
+  width: fit-content;
+}
+
+.calendar-month-day.is-today .calendar-month-date {
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+  border-radius: var(--radius-s);
+  padding: 0 var(--size-2-2);
+}
+
+.calendar-month-events {
+  margin-top: var(--size-4-1);
+  font-size: var(--font-smaller);
+}
+
+.calendar-month-events .dw-list-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calendar-month-status {
+  font-size: var(--font-smaller);
+  color: var(--text-muted);
 }

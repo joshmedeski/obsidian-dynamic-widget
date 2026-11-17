@@ -12,12 +12,12 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run build` | `npm run check` then a minified production bundle. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, an assert-based check of the area graph layout. |
+| `npm test` | Runs `scripts/check-area-graph.ts` and `scripts/check-month-grid.ts`, assert-based checks of the area graph layout and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
 - Run `npm run build` before committing (it includes `npm run check`). CI runs the same chain.
-- The only automated check is `npm test`, for `src/area-graph.ts`. Verify everything else by hand in Obsidian — see `CONTRIBUTING.md`.
+- The only automated check is `npm test`, for `src/area-graph.ts` and `src/month-grid.ts`. Verify everything else by hand in Obsidian — see `CONTRIBUTING.md`.
 
 ## Layout
 
@@ -150,6 +150,18 @@ triaged folder; it stays in the queue struck through, so pressing the source
 folder's key moves it back. `d` trashes through `fileManager.trashFile` after a
 confirm modal. While the view is the most recent main leaf, the Dynamic Widget
 renders the queue (`renderQueue`) instead of its normal content.
+
+## Calendar month view
+
+**Open Calendar** opens `src/calendar-month-view.ts`: a month grid of `ical`
+events (same source as the widget's Events section, via `fetchEventsInRange`).
+`‹`/`›` or the arrow keys change month, `Today`/`t` jumps back. The month is
+view state, so it survives a reload. Clicking a day opens its note in a new tab,
+creating an empty `Days/YYYY-MM-DD.md` if there isn't one. Events render through
+`renderEventRows` in `src/calendar-events.ts`, shared with the sidebar; an event
+with no note takes the areas of whichever note claims its calendar in a
+`calendars:` frontmatter list. Grid and day-bucketing live in `src/month-grid.ts` (no `obsidian`
+import, checked by `npm test`). Multi-day events appear on every day they cover.
 
 ## Releases
 

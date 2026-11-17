@@ -4,6 +4,7 @@ import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
 import { AreasView, VIEW_TYPE_AREAS } from './areas-view';
+import { CalendarMonthView, VIEW_TYPE_CALENDAR_MONTH } from './calendar-month-view';
 import {
   FolderTriageView,
   openFolderPicker,
@@ -96,6 +97,7 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_HOME, (leaf) => new HomeView(leaf, this));
+    this.registerView(VIEW_TYPE_CALENDAR_MONTH, (leaf) => new CalendarMonthView(leaf, this));
 
     const replaceEmptyTabs = () => {
       const homes: WorkspaceLeaf[] = [];
@@ -183,6 +185,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Area Table',
       callback: () => {
         this.activateAreaTableView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-calendar-month-view',
+      name: 'Open Calendar',
+      callback: () => {
+        void this.activateCalendarView();
       },
     });
 
@@ -374,6 +384,12 @@ export default class DynamicWidgetPlugin extends Plugin {
       type: VIEW_TYPE_AREA_GRAPH,
       active: true,
     });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateCalendarView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_CALENDAR_MONTH, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 
