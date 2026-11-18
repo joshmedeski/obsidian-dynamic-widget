@@ -614,14 +614,17 @@ const days: HomeWidget = {
     const grid = el.createDiv("home-heatmap");
     grid.style.setProperty("--weeks", String(weeks));
 
+    const monthStartsSoon = cells
+      .slice(0, MIN_MONTH_LABEL_GAP * 7)
+      .some((c) => c.key.endsWith("-01"));
     let lastLabelWeek = Number.NEGATIVE_INFINITY;
     for (let week = 0; week < weeks; week++) {
       const days = cells.slice(week * 7, week * 7 + 7);
-      const first = days.find((c) => c.key.endsWith("-01")) ?? (week === 0 ? days[0] : undefined);
+      const first = days.find((c) => c.key.endsWith("-01")) ?? (week === 0 && !monthStartsSoon ? days[0] : undefined);
       if (!first || week - lastLabelWeek < MIN_MONTH_LABEL_GAP) continue;
       const [year, month] = first.key.split("-").map(Number);
       const label = grid.createDiv({
-        text: new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" }),
+        text: `${new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })}${month === 1 ? ` (${String(year).slice(-2)})` : ""}`,
         cls: "home-heatmap-month",
       });
       label.style.gridColumn = `${week + 2} / span ${MIN_MONTH_LABEL_GAP}`;
