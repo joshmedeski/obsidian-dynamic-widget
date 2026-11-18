@@ -1090,7 +1090,8 @@ export class DynamicWidgetView extends ItemView {
 
     // Listen for active file changes
     this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => {
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf?.view === this) return;
         this.updateContent();
       }),
     );
@@ -1781,7 +1782,7 @@ export class DynamicWidgetView extends ItemView {
 
     const activeFileType = this.determineActiveFileType(activeFile);
 
-    if (activeFileType !== "day") {
+    if (activeFileType !== "day" && activeFileType !== "area") {
       this.renderAreaSuggestions(activeFile);
     }
 

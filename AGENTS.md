@@ -79,8 +79,8 @@ type switch — do not put `renderMedia` back inside the per-type renderers. Con
   read, at runtime. The port is exact — verified against the Python engine over
   the 400-note gold set, identical ranking and rationale on every note, max
   score delta 2.2e-16.
-- **Day notes are excluded.** `updateContent` skips the section when
-  `determineActiveFileType` says `"day"` — a journal page never gets filed
+- **Day and area notes are excluded.** `updateContent` skips the section when
+  `determineActiveFileType` says `"day"` or `"area"` — a journal page never gets filed
   under an area, so a suggestion there is only noise.
 - **The section is hidden whenever the note has a non-empty `areas:` prop**
   (`hasAreas`), cached result or not — applying an area from the list removes
