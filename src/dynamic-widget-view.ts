@@ -40,6 +40,7 @@ import {
   formatDayNoteTitle,
   isSameLocalDay,
   noteBullet,
+  noteDisplayName,
   isValidHex,
   normalizeAreasFrontmatter,
   onMiddleClick,
@@ -576,7 +577,7 @@ export class DynamicWidgetView extends ItemView {
     }
 
     const icon = metadata?.frontmatter?.icon;
-    const rawTitle = metadata?.frontmatter?.title || note.basename;
+    const rawTitle = noteDisplayName(this.app, note);
     const label = isPrivate ? redactText(rawTitle) : rawTitle;
 
     const coverFile = this.noteCoverFile(note);

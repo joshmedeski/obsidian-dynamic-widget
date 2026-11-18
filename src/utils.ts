@@ -1,4 +1,4 @@
-import { type App, TFile, type WorkspaceLeaf } from "obsidian";
+import { type App, parseFrontMatterAliases, TFile, type WorkspaceLeaf } from "obsidian";
 
 /** Bullet shown for a list item whose note has no `icon` frontmatter. */
 export const DEFAULT_BULLET = "\u23FA\uFE0F";
@@ -113,6 +113,16 @@ export function noteBullet(
     if (icon) return icon;
   }
   return folderIcon(file) ?? fallback;
+}
+
+export function noteDisplayName(app: App, file: TFile): string {
+  const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+  if (file.path.startsWith("Relationships/")) {
+    const alias = parseFrontMatterAliases(frontmatter ?? null)?.[0];
+    if (alias) return alias;
+  }
+  const title = frontmatter?.title;
+  return typeof title === "string" && title ? title : file.basename;
 }
 
 export function isFilePrivate(app: App, file: TFile): boolean {

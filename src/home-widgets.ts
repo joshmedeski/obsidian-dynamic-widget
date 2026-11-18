@@ -14,6 +14,7 @@ import {
   isFilePrivate,
   isSameLocalDay,
   noteBullet,
+  noteDisplayName,
   onMiddleClick,
   openInTab,
   redactText,
@@ -114,8 +115,7 @@ function isPrivate(ctx: WidgetContext, file: TFile): boolean {
 }
 
 function title(ctx: WidgetContext, file: TFile): string {
-  const raw = frontmatter(ctx.app, file).title;
-  const text = typeof raw === "string" && raw ? raw : file.basename;
+  const text = noteDisplayName(ctx.app, file);
   return isPrivate(ctx, file) ? redactText(text) : text;
 }
 
