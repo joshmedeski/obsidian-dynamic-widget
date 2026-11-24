@@ -1736,24 +1736,25 @@
 }
 
 .home-heatmap-cell {
+  --cell-color: oklch(70% 0.17 var(--hue));
   aspect-ratio: 1;
   border-radius: 3px;
 }
 
 .home-heatmap-cell.is-level-1 {
-  background: color-mix(in oklch, var(--interactive-accent) 30%, transparent);
+  background: color-mix(in oklch, var(--cell-color) 30%, transparent);
 }
 
 .home-heatmap-cell.is-level-2 {
-  background: color-mix(in oklch, var(--interactive-accent) 55%, transparent);
+  background: color-mix(in oklch, var(--cell-color) 55%, transparent);
 }
 
 .home-heatmap-cell.is-level-3 {
-  background: color-mix(in oklch, var(--interactive-accent) 80%, transparent);
+  background: color-mix(in oklch, var(--cell-color) 80%, transparent);
 }
 
 .home-heatmap-cell.is-level-4 {
-  background: var(--interactive-accent);
+  background: var(--cell-color);
 }
 
 .home-heatmap-cell.is-clickable:hover {

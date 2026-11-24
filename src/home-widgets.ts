@@ -640,6 +640,7 @@ const days: HomeWidget = {
       const cell = grid.createDiv("home-heatmap-cell");
       cell.style.gridColumn = String(Math.floor(index / 7) + 2);
       cell.style.gridRow = String((index % 7) + 2);
+      cell.style.setProperty("--hue", String((index / cells.length) * 360));
       cell.setAttr("aria-label", file ? `${key} · ${lines} lines` : key);
       if (!file) return;
       const level = 1 + thresholds.filter((t) => lines > t).length;
