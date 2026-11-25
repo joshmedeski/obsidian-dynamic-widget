@@ -654,7 +654,7 @@ const people: HomeWidget = {
     const seen = new Set<string>();
     for (const { file } of sources) {
       const cache = app.metadataCache.getFileCache(file);
-      for (const link of [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])]) {
+      for (const link of [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])].reverse()) {
         const target = app.metadataCache.getFirstLinkpathDest(link.link, file.path);
         if (!target?.path.startsWith("Relationships/") || seen.has(target.path)) continue;
         seen.add(target.path);
