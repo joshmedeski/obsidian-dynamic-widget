@@ -22,6 +22,7 @@ import {
   toLocalIsoDate,
 } from "./calendar-events";
 import { FolderTriageView } from "./folder-triage-view";
+import { AreasView } from "./areas-view";
 import { HomeView, VIEW_TYPE_HOME } from "./home-view";
 import { VIEW_TYPE_CALENDAR_MONTH } from "./calendar-month-view";
 import { openToday, renderRecent, renderToday } from "./home-widgets";
@@ -1564,6 +1565,11 @@ export class DynamicWidgetView extends ItemView {
     const mainView = this.app.workspace.getMostRecentLeaf()?.view;
     if (mainView instanceof FolderTriageView) {
       mainView.renderQueue(this.contentEl);
+      return;
+    }
+
+    if (mainView instanceof AreasView) {
+      this.renderOpenTabs();
       return;
     }
 
