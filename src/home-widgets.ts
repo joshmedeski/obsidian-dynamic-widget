@@ -52,7 +52,8 @@ const MEDIA: Record<string, number> = {
 };
 const LIST_LIMIT = 8;
 const RECENT_LIMIT = 12;
-const REDISCOVER_PICKS = 4;
+const REDISCOVER_PICKS = 8;
+const RECENT_EVENT_DAYS = 10;
 const HEATMAP_WEEKS = 53;
 const MIN_MONTH_LABEL_GAP = 3;
 const HEATMAP_DAY_LABELS: [number, string][] = [
@@ -232,12 +233,14 @@ function projectRow(
   makeOpenable(ctx, row, file);
 
   const src = coverSrc(ctx, file);
-  const art = row.createDiv("home-project-art");
-  if (src) art.createEl("img", { attr: { src, alt: "" } });
-  else art.setText(noteBullet(ctx.app, file));
+  if (src) row.createDiv("home-project-art").createEl("img", { attr: { src, alt: "" } });
+  else row.addClass("is-text-only");
 
   const main = row.createDiv("home-project-main");
-  main.createDiv({ text: title(ctx, file), cls: "home-project-title" });
+  main.createDiv({
+    text: src ? title(ctx, file) : `${noteBullet(ctx.app, file)} ${title(ctx, file)}`,
+    cls: "home-project-title",
+  });
   const line = main.createDiv("home-project-line");
   return { tags: line.createDiv("home-project-tags"), sub: line.createDiv("home-project-next") };
 }
@@ -469,9 +472,9 @@ export function renderRecent(el: HTMLElement, ctx: WidgetContext): void {
   }
   const ul = el.createEl("ul", { cls: "dw-list" });
   for (const file of merged) {
-    const marks = `${openedPaths.has(file.path) ? "👁" : ""}${editedPaths.has(file.path) ? "✏️" : ""}`;
-    const meta = editedPaths.has(file.path) ? `edited ${ago(file.stat.mtime)}` : "opened recently";
-    listRow(ctx, ul, file, `${marks} ${meta}`);
+    const editedAgo = editedPaths.has(file.path) ? `edited ${ago(file.stat.mtime)}` : "";
+    const meta = openedPaths.has(file.path) ? ["opened", editedAgo].filter(Boolean).join(" · ") : editedAgo;
+    listRow(ctx, ul, file, meta);
   }
 }
 
@@ -483,9 +486,10 @@ const recentEvents: HomeWidget = {
   render(el, ctx) {
     const { app } = ctx;
     const now = Date.now();
+    const since = now - RECENT_EVENT_DAYS * 86_400_000;
     const files = filesIn(app, "Events")
       .map((file) => ({ file, ...eventNoteWhen(app, file) }))
-      .filter((e) => e.date.getTime() <= now)
+      .filter((e) => e.date.getTime() <= now && e.date.getTime() >= since)
       .sort((a, b) => b.date.getTime() - a.date.getTime())
       .map((e) => e.file);
     fileList(
@@ -497,7 +501,7 @@ const recentEvents: HomeWidget = {
         const people = ctx.plugin.privateMode ? [] : links(frontmatter(app, file).with);
         return [formatEventNoteWhen(date, hasTime), people.slice(0, 3).join(", ")].filter(Boolean).join(" · ");
       },
-      "No past events.",
+      `No events in the last ${RECENT_EVENT_DAYS} days.`,
       LIST_LIMIT,
       () => void ctx.plugin.activateCalendarView(),
     );
@@ -582,6 +586,47 @@ const rediscover: HomeWidget = {
   },
 };
 
+function heatmapGrid(el: HTMLElement): { key: string; cell: HTMLElement; index: number }[] {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - (HEATMAP_WEEKS - 1) * 7 - ((start.getDay() + 6) % 7));
+
+  const keys: string[] = [];
+  for (const cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) keys.push(isoDay(cursor));
+
+  const weeks = Math.ceil(keys.length / 7);
+  const grid = el.createDiv("home-heatmap");
+  grid.style.setProperty("--weeks", String(weeks));
+
+  const monthStartsSoon = keys.slice(0, MIN_MONTH_LABEL_GAP * 7).some((k) => k.endsWith("-01"));
+  let lastLabelWeek = Number.NEGATIVE_INFINITY;
+  for (let week = 0; week < weeks; week++) {
+    const days = keys.slice(week * 7, week * 7 + 7);
+    const first = days.find((k) => k.endsWith("-01")) ?? (week === 0 && !monthStartsSoon ? days[0] : undefined);
+    if (!first || week - lastLabelWeek < MIN_MONTH_LABEL_GAP) continue;
+    const [year, month] = first.split("-").map(Number);
+    const label = grid.createDiv({
+      text: `${new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })}${month === 1 ? ` (${String(year).slice(-2)})` : ""}`,
+      cls: "home-heatmap-month",
+    });
+    label.style.gridColumn = `${week + 2} / span ${MIN_MONTH_LABEL_GAP}`;
+    lastLabelWeek = week;
+  }
+
+  for (const [row, name] of HEATMAP_DAY_LABELS) {
+    const label = grid.createDiv({ text: name, cls: "home-heatmap-day" });
+    label.style.gridRow = String(row + 2);
+  }
+
+  return keys.map((key, index) => {
+    const cell = grid.createDiv("home-heatmap-cell");
+    cell.style.gridColumn = String(Math.floor(index / 7) + 2);
+    cell.style.gridRow = String((index % 7) + 2);
+    cell.setAttr("aria-label", key);
+    return { key, cell, index };
+  });
+}
+
 const days: HomeWidget = {
   id: "days",
   title: `${FOLDER_ICONS.Days} Days`,
@@ -595,58 +640,23 @@ const days: HomeWidget = {
         .map((f) => [f.basename, f]),
     );
 
-    const end = new Date();
-    const start = new Date(end);
-    start.setDate(start.getDate() - (HEATMAP_WEEKS - 1) * 7 - ((start.getDay() + 6) % 7));
-
-    const cells: { key: string; file?: TFile; lines: number }[] = [];
-    for (const cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) {
-      const key = isoDay(cursor);
-      const file = byDay.get(key);
-      cells.push({ key, file, lines: file ? lineCount(app, file) : 0 });
-    }
+    const cells = heatmapGrid(el).map((c) => {
+      const file = byDay.get(c.key);
+      return { ...c, file, lines: file ? lineCount(app, file) : 0 };
+    });
 
     const sorted = cells.filter((c) => c.file).map((c) => c.lines).sort((a, b) => a - b);
     const quantile = (q: number) => sorted[Math.floor(q * (sorted.length - 1))] ?? 0;
     const thresholds = [quantile(0.25), quantile(0.5), quantile(0.75)];
 
-    const weeks = Math.ceil(cells.length / 7);
-    const grid = el.createDiv("home-heatmap");
-    grid.style.setProperty("--weeks", String(weeks));
-
-    const monthStartsSoon = cells
-      .slice(0, MIN_MONTH_LABEL_GAP * 7)
-      .some((c) => c.key.endsWith("-01"));
-    let lastLabelWeek = Number.NEGATIVE_INFINITY;
-    for (let week = 0; week < weeks; week++) {
-      const days = cells.slice(week * 7, week * 7 + 7);
-      const first = days.find((c) => c.key.endsWith("-01")) ?? (week === 0 && !monthStartsSoon ? days[0] : undefined);
-      if (!first || week - lastLabelWeek < MIN_MONTH_LABEL_GAP) continue;
-      const [year, month] = first.key.split("-").map(Number);
-      const label = grid.createDiv({
-        text: `${new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })}${month === 1 ? ` (${String(year).slice(-2)})` : ""}`,
-        cls: "home-heatmap-month",
-      });
-      label.style.gridColumn = `${week + 2} / span ${MIN_MONTH_LABEL_GAP}`;
-      lastLabelWeek = week;
-    }
-
-    for (const [row, name] of HEATMAP_DAY_LABELS) {
-      const label = grid.createDiv({ text: name, cls: "home-heatmap-day" });
-      label.style.gridRow = String(row + 2);
-    }
-
-    cells.forEach(({ key, file, lines }, index) => {
-      const cell = grid.createDiv("home-heatmap-cell");
-      cell.style.gridColumn = String(Math.floor(index / 7) + 2);
-      cell.style.gridRow = String((index % 7) + 2);
+    for (const { key, cell, index, file, lines } of cells) {
       cell.style.setProperty("--hue", String((index / cells.length) * 360));
-      cell.setAttr("aria-label", file ? `${key} · ${lines} lines` : key);
-      if (!file) return;
+      if (!file) continue;
+      cell.setAttr("aria-label", `${key} · ${lines} lines`);
       const level = 1 + thresholds.filter((t) => lines > t).length;
       cell.addClass(`is-level-${level}`);
       makeOpenable(ctx, cell, file);
-    });
+    }
   },
 };
 
