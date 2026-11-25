@@ -1487,8 +1487,16 @@ h4.dynamic-widget-time-group-label:first-of-type {
 }
 
 .area-pill {
-  color: var(--area-color, var(--text-muted));
+  color: var(--text-muted);
   background: color-mix(in oklch, var(--area-color, var(--text-muted)) 15%, transparent);
+}
+
+.theme-light .area-pill {
+  color: oklch(from var(--area-color, var(--text-muted)) min(l, 0.5) c h);
+}
+
+.theme-dark .area-pill {
+  color: oklch(from var(--area-color, var(--text-muted)) max(l, 0.78) c h);
 }
 
 .dw-list-meta .area-pill {
