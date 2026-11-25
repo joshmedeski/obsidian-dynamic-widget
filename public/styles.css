@@ -1811,6 +1811,42 @@
 
 .calendar-month-day {
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+}
+
+.calendar-month-media {
+  flex: 1 1 0;
+  min-height: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: var(--size-4-1);
+  overflow: hidden;
+}
+
+.calendar-month-media-row {
+  display: flex;
+  gap: 2px;
+}
+
+.calendar-month-medium {
+  flex: none;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--background-modifier-hover);
+}
+
+.calendar-month-medium img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.calendar-month-medium:hover {
+  outline: 2px solid var(--text-accent);
 }
 
 .calendar-month-day:hover {

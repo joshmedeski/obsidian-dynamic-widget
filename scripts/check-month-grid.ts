@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { eventsOnDay, monthGrid } from "../src/month-grid.ts";
+import { eventsOnDay, monthGrid, packCovers } from "../src/month-grid.ts";
 
 const nov = monthGrid(2026, 10);
 assert.equal(nov.length, 35);
@@ -26,5 +26,18 @@ assert.deepEqual(eventsOnDay(events, d(20)), [trip]);
 assert.deepEqual(eventsOnDay(events, d(21)), []);
 assert.deepEqual(eventsOnDay(events, d(22)), [allDayEndingAtMidnight]);
 assert.deepEqual(eventsOnDay(events, d(23)), []);
+
+const fourSquares = packCovers([1, 1, 1, 1], 200, 200, 0);
+assert.deepEqual(fourSquares.rows, [[0, 1], [2, 3]]);
+assert.deepEqual(fourSquares.heights, [100, 100]);
+
+const short = packCovers([1, 1, 1, 1], 200, 50, 0);
+assert.deepEqual(short.rows, [[0, 1, 2, 3]]);
+assert.deepEqual(short.heights, [50]);
+
+const one = packCovers([2], 200, 60, 0);
+assert.deepEqual(one.heights, [60]);
+
+assert.deepEqual(packCovers([], 200, 200, 0).rows, []);
 
 console.log("month grid ok");

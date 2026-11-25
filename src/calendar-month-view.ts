@@ -1,11 +1,15 @@
-import { ItemView, Scope, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Scope, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { fetchEventsInRange } from "./calendar";
 import { renderEventRows, toLocalIsoDate } from "./calendar-events";
 import type DynamicWidgetPlugin from "./main";
-import { eventsOnDay, monthGrid } from "./month-grid";
-import { isSameLocalDay } from "./utils";
+import { eventsOnDay, monthGrid, packCovers } from "./month-grid";
+import { eventNoteWhen, isFilePrivate, isSameLocalDay, noteDisplayName, openInTab, resolveCoverFile } from "./utils";
 
 export const VIEW_TYPE_CALENDAR_MONTH = "calendar-month-view";
+
+const MEDIA_RATIOS: Record<string, number> = { album: 1, movie: 2 / 3, "tv show": 2 / 3, game: 3 / 4 };
+
+const COVER_GAP = 2;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -13,6 +17,7 @@ export class CalendarMonthView extends ItemView {
   private year = new Date().getFullYear();
   private month = new Date().getMonth();
   private renderToken = 0;
+  private observers: ResizeObserver[] = [];
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -76,6 +81,7 @@ export class CalendarMonthView extends ItemView {
   private render(): void {
     const token = ++this.renderToken;
     const el = this.contentEl;
+    this.disconnectObservers();
     el.empty();
 
     const header = el.createDiv("calendar-month-header");
@@ -109,7 +115,9 @@ export class CalendarMonthView extends ItemView {
         if ((event.target as HTMLElement).closest(".dw-list-item")) return;
         void this.openDayNote(day);
       });
-      return [{ day, list: cell.createEl("ul", { cls: "dw-list calendar-month-events" }) }];
+      const list = cell.createEl("ul", { cls: "dw-list calendar-month-events" });
+      this.renderDayMedia(cell, day);
+      return [{ day, list }];
     });
 
     const status = el.createDiv({ cls: "calendar-month-status", text: "Loading events…" });
@@ -124,6 +132,82 @@ export class CalendarMonthView extends ItemView {
         renderEventRows(list, this.app, this.plugin.privateMode, eventsOnDay(events, day));
       }
     });
+  }
+
+  private renderDayMedia(cell: HTMLElement, day: Date): void {
+    const media = new Map<string, { file: TFile; ratio: number }>();
+    for (const file of this.app.vault.getFolderByPath("Events")?.children ?? []) {
+      if (!(file instanceof TFile) || file.extension !== "md") continue;
+      const hasCover = this.app.metadataCache.getFileCache(file)?.frontmatter?.cover;
+      if (hasCover && isSameLocalDay(eventNoteWhen(this.app, file).date, day)) {
+        media.set(file.path, { file, ratio: 1 });
+      }
+    }
+    const dayNote = this.app.vault.getFileByPath(`Days/${toLocalIsoDate(day)}.md`);
+    for (const link of dayNote ? this.app.metadataCache.getFileCache(dayNote)?.links ?? [] : []) {
+      const target = this.app.metadataCache.getFirstLinkpathDest(link.link, dayNote?.path ?? "");
+      const ratio = target && MEDIA_RATIOS[this.app.metadataCache.getFileCache(target)?.frontmatter?.type];
+      if (target && ratio) media.set(target.path, { file: target, ratio });
+    }
+    if (media.size === 0) return;
+
+    const box = cell.createDiv("calendar-month-media");
+    const items = [...media.values()].map(({ file, ratio }) => {
+      const hidden = this.plugin.privateMode && isFilePrivate(this.app, file);
+      const cover = hidden
+        ? null
+        : resolveCoverFile(this.app, this.app.metadataCache.getFileCache(file)?.frontmatter?.cover, file.path);
+      const item = createDiv({
+        cls: "calendar-month-medium",
+        attr: { "aria-label": hidden ? "Private" : noteDisplayName(this.app, file) },
+      });
+      const entry = { item, ratio };
+      if (cover) {
+        const img = item.createEl("img", { attr: { src: this.app.vault.getResourcePath(cover), alt: "" } });
+        img.addEventListener("load", () => {
+          if (img.naturalHeight === 0) return;
+          entry.ratio = img.naturalWidth / img.naturalHeight;
+          layout();
+        });
+      }
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openInTab(this.app, file);
+      });
+      return entry;
+    });
+
+    const layout = () => {
+      const { rows, heights } = packCovers(
+        items.map((i) => i.ratio),
+        box.clientWidth,
+        box.clientHeight,
+        COVER_GAP,
+      );
+      box.empty();
+      rows.forEach((row, j) => {
+        const rowEl = box.createDiv("calendar-month-media-row");
+        for (const i of row) {
+          const { item, ratio } = items[i];
+          item.style.height = `${heights[j]}px`;
+          item.style.width = `${heights[j] * ratio}px`;
+          rowEl.appendChild(item);
+        }
+      });
+    };
+    const observer = new ResizeObserver(layout);
+    observer.observe(box);
+    this.observers.push(observer);
+  }
+
+  private disconnectObservers(): void {
+    for (const observer of this.observers) observer.disconnect();
+    this.observers = [];
+  }
+
+  // biome-ignore lint/suspicious/useAwait: Obsidian's API requires this to be async
+  async onClose(): Promise<void> {
+    this.disconnectObservers();
   }
 
   private async openDayNote(day: Date): Promise<void> {
