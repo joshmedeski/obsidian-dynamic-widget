@@ -18,6 +18,7 @@ import {
   VIEW_TYPE_DYNAMIC_WIDGET,
 } from "./dynamic-widget-view";
 import type DynamicWidgetPlugin from "./main";
+import { noteCover, noteRow } from "./note-row";
 import {
   isFilePrivate,
   isValidHex,
@@ -257,29 +258,20 @@ export class FolderTriageView extends ItemView {
         listEl = groupEl.createEl("ul", { cls: "dw-list" });
       }
 
-      const itemEl = listEl.createEl("li");
-      const title =
-        this.app.metadataCache.getFileCache(file)?.frontmatter?.title ||
-        file.basename;
-      if (file === current) {
-        itemEl.createEl("span", {
-          text: `\u{1F449} ${title}`,
-          cls: "dynamic-widget-active-file",
-        });
-        return;
-      }
-
-      itemEl.addClass("dw-list-item");
-      itemEl.style.setProperty("--emoji-bullet", `"${noteBullet(this.app, file)}"`);
-      const linkEl = itemEl.createEl("a", { text: title, cls: "dw-list-title" });
-      if (this.isDone(file)) linkEl.addClass("is-filed");
-      linkEl.addEventListener("click", (event) => {
-        event.preventDefault();
-        this.index = position;
-        this.render();
-        this.focusView();
+      const isActive = file === current;
+      const { liEl, titleEl } = noteRow(listEl, this.app, this.plugin.privateMode, {
+        bullet: noteBullet(this.app, file),
+        cover: noteCover(this.app, file),
+        title: this.app.metadataCache.getFileCache(file)?.frontmatter?.title || file.basename,
+        isActive,
+        onActivate: () => {
+          this.index = position;
+          this.render();
+          this.focusView();
+        },
       });
-      onMiddleClick(linkEl, () => openInTab(this.app, file, true));
+      if (this.isDone(file)) titleEl.addClass("is-filed");
+      if (!isActive) onMiddleClick(liEl, () => openInTab(this.app, file, true));
     });
 
     this.renderKeys(wrapper);

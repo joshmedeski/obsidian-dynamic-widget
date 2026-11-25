@@ -21,6 +21,7 @@ import {
   resolveCoverFile,
   simplifyWikiLink,
 } from "./utils";
+import { noteCover, noteRow } from "./note-row";
 
 export interface WidgetContext {
   app: App;
@@ -183,19 +184,19 @@ function listRow(
   ul: HTMLElement,
   file: TFile,
   meta?: string,
-  bullet = noteBullet(ctx.app, file),
-): HTMLElement {
-  const li = ul.createEl("li", { cls: "dw-list-item is-row" });
-  li.style.setProperty("--emoji-bullet", `"${bullet}"`);
-  li.createEl("a", { text: title(ctx, file), cls: "dw-list-title" });
-  const areas = noteAreas(ctx.app, file);
-  if (meta || areas.length > 0) {
-    const metaEl = li.createDiv("dw-list-meta");
-    if (meta) metaEl.createSpan({ text: meta });
-    appendAreaPills(metaEl, ctx.app, areas, ctx.plugin.privateMode);
-  }
-  makeOpenable(ctx, li, file);
-  return li;
+): { liEl: HTMLElement; metaEl: HTMLElement } {
+  const hidden = isPrivate(ctx, file);
+  const { liEl, metaEl } = noteRow(ul, ctx.app, ctx.plugin.privateMode, {
+    bullet: noteBullet(ctx.app, file),
+    cover: noteCover(ctx.app, file),
+    title: noteDisplayName(ctx.app, file),
+    description: meta || undefined,
+    areas: noteAreas(ctx.app, file),
+    isPrivate: hidden,
+    onActivate: hidden ? undefined : () => ctx.open(file),
+  });
+  if (!hidden) onMiddleClick(liEl, () => openInTab(ctx.app, file, true));
+  return { liEl, metaEl };
 }
 
 function fileList(
@@ -220,29 +221,6 @@ function fileList(
       more.addEventListener("click", onMore);
     }
   }
-}
-
-function projectRow(
-  ctx: WidgetContext,
-  list: HTMLElement,
-  file: TFile,
-): { tags: HTMLElement; sub: HTMLElement } {
-  const row = list.createDiv("home-project");
-  const color = areaColor(ctx.app, firstArea(ctx.app, file), ctx.plugin.privateMode);
-  if (color) row.style.setProperty("--area-color", color);
-  makeOpenable(ctx, row, file);
-
-  const src = coverSrc(ctx, file);
-  if (src) row.createDiv("home-project-art").createEl("img", { attr: { src, alt: "" } });
-  else row.addClass("is-text-only");
-
-  const main = row.createDiv("home-project-main");
-  main.createDiv({
-    text: src ? title(ctx, file) : `${noteBullet(ctx.app, file)} ${title(ctx, file)}`,
-    cls: "home-project-title",
-  });
-  const line = main.createDiv("home-project-line");
-  return { tags: line.createDiv("home-project-tags"), sub: line.createDiv("home-project-next") };
 }
 
 function openTasks(app: App, file: TFile): { open: number; done: number; firstLine?: number } {
@@ -310,22 +288,14 @@ const projects: HomeWidget = {
       return;
     }
 
-    const list = el.createDiv("home-projects");
+    const list = el.createEl("ul", { cls: "dw-list home-projects" });
     const pending: Promise<void>[] = [];
     for (const file of files) {
-      const area = firstArea(app, file);
-      const { tags, sub } = projectRow(ctx, list, file);
+      const { liEl, metaEl: tags } = listRow(ctx, list, file);
+      const color = areaColor(app, firstArea(app, file), ctx.plugin.privateMode);
+      if (color) liEl.style.setProperty("--area-color", color);
       const { open, done, firstLine } = openTasks(app, file);
-      if (firstLine != null && !isPrivate(ctx, file)) {
-        pending.push(
-          app.vault.cachedRead(file).then((content) => {
-            const line = content.split("\n")[firstLine] ?? "";
-            sub.setText(`→ ${stripMarkdown(line.replace(/^\s*[-*]\s*\[ \]\s*/, ""))}`);
-          }),
-        );
-      }
 
-      if (area) appendAreaPills(tags, app, [area], ctx.plugin.privateMode);
       const deadline = formatRelativeDeadline(frontmatter(app, file).deadline as string);
       if (deadline) tags.createSpan({ text: deadline, cls: "home-project-tag" });
 
@@ -335,6 +305,15 @@ const projects: HomeWidget = {
         const ring = progress.createDiv("home-project-ring");
         ring.style.setProperty("--pct", String(Math.round((done / total) * 100)));
         progress.createSpan({ text: `${done}/${total}`, cls: "home-project-count" });
+      }
+
+      if (firstLine != null && !isPrivate(ctx, file)) {
+        pending.push(
+          app.vault.cachedRead(file).then((content) => {
+            const line = content.split("\n")[firstLine] ?? "";
+            tags.createSpan({ text: `→ ${stripMarkdown(line.replace(/^\s*[-*]\s*\[ \]\s*/, ""))}` });
+          }),
+        );
       }
     }
     await Promise.all(pending);
@@ -574,12 +553,9 @@ const rediscover: HomeWidget = {
       chips.createSpan({ text: `${count} ${type}`, cls: "home-chip" });
     }
 
-    const list = el.createDiv("home-projects");
+    const list = el.createEl("ul", { cls: "dw-list home-projects" });
     for (const file of seededShuffle(someday, isoDay(new Date())).slice(0, REDISCOVER_PICKS)) {
-      const { tags, sub } = projectRow(ctx, list, file);
-      sub.setText(`added ${ago(file.stat.ctime)}`);
-      const area = firstArea(app, file);
-      if (area) appendAreaPills(tags, app, [area], ctx.plugin.privateMode);
+      const { metaEl: tags } = listRow(ctx, list, file, `added ${ago(file.stat.ctime)}`);
       const type = frontmatter(app, file).type;
       if (typeof type === "string") tags.createSpan({ text: type, cls: "home-project-tag" });
     }

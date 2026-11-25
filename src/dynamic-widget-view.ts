@@ -49,6 +49,7 @@ import {
   resolveCoverFile,
   simplifyWikiLink,
 } from "./utils";
+import { noteCover, noteRow } from "./note-row";
 
 export const VIEW_TYPE_DYNAMIC_WIDGET = "dynamic-widget-view";
 const VIEW_BULLETS: Record<string, string> = {
@@ -658,7 +659,7 @@ export class DynamicWidgetView extends ItemView {
       !!file && dayFileNameRegex.test(file.basename);
 
     for (const { leaf, file } of tabs) {
-      const { liEl } = this.makeIconRow(ulEl, {
+      const { liEl } = noteRow(ulEl, this.app, this.plugin.privateMode, {
         bullet: !file
           ? (VIEW_BULLETS[leaf.view.getViewType()] ?? DEFAULT_BULLET)
           : isDay(file)
@@ -712,59 +713,19 @@ export class DynamicWidgetView extends ItemView {
       if (!areaA && !areaB) return 0;
     });
     const withCover = sorted.filter((note) => this.noteCoverFile(note));
-    const liEls = sorted
-      .filter((note) => !this.noteCoverFile(note))
-      .map((note) => {
-        const projectEl = document.createElement("li");
-        const isPrivate = this.isNotePrivate(note);
-
-        if (activeFile && activeFile.path === note.path) {
-          const span = projectEl.createEl("span", {
-            text: isPrivate
-              ? `👉 ${redactText(note.basename)}`
-              : `👉 ${note.basename}`,
-            cls: "dynamic-widget-active-file",
-          });
-          if (isPrivate) {
-            span.classList.add("dynamic-widget-private");
-          }
-          return projectEl;
-        }
-
-        const metadata = this.app.metadataCache.getFileCache(note);
-
-        projectEl.classList.add("dw-list-item");
-
-        projectEl.style.setProperty(
-          "--emoji-bullet",
-          `"${noteBullet(this.app, note)}"`,
-        );
-
-        const title = metadata?.frontmatter?.title || note.basename;
-        const linkEl = projectEl.createEl("a", {
-          text: isPrivate ? redactText(title) : title,
-          cls: "dw-list-title",
-        });
-
-        if (isPrivate) {
-          linkEl.classList.add("dynamic-widget-private");
-        } else {
-          linkEl.addEventListener("click", (event) => {
-            event.preventDefault();
-            this.app.workspace.getLeaf("tab").openFile(note);
-          });
-          onMiddleClick(linkEl, () => openInTab(this.app, note, true));
-        }
-
-        const label = this.deadlineLabel(note);
-        if (label) {
-          projectEl.createEl("div", { text: label, cls: "dw-list-meta" });
-        }
-
-        return projectEl;
+    const rows = sorted.filter((note) => !this.noteCoverFile(note));
+    for (const note of rows) {
+      const isActive = activeFile?.path === note.path;
+      const isPrivate = this.isNotePrivate(note);
+      const { liEl } = noteRow(ulEl, this.app, this.plugin.privateMode, {
+        bullet: noteBullet(this.app, note),
+        title: this.app.metadataCache.getFileCache(note)?.frontmatter?.title || note.basename,
+        description: this.deadlineLabel(note),
+        isActive,
+        isPrivate,
+        onActivate: isPrivate ? undefined : () => void this.app.workspace.getLeaf("tab").openFile(note),
       });
-    for (const liEl of liEls) {
-      ulEl.appendChild(liEl);
+      if (!isActive && !isPrivate) onMiddleClick(liEl, () => openInTab(this.app, note, true));
     }
     if (withCover.length === 0) return ulEl;
 
@@ -773,7 +734,7 @@ export class DynamicWidgetView extends ItemView {
       cls: "dynamic-widget-grid is-media",
     });
     for (const note of withCover) this.makeCoverCard(gridEl, note, activeFile);
-    if (liEls.length > 0) containerEl.appendChild(ulEl);
+    if (rows.length > 0) containerEl.appendChild(ulEl);
     return containerEl;
   }
 
@@ -851,70 +812,6 @@ export class DynamicWidgetView extends ItemView {
     return sectionEl;
   }
 
-  /**
-   * A list row laid out as icon gutter + title + optional description line.
-   * Shared by calendar event rows and area suggestions so both inherit the
-   * same gutter, hover and focus behaviour from `.dw-list-item.is-row`.
-   *
-   * Callers add their own trailing content as a sibling of the title, never a
-   * child: an inline-block inside the title sits on its baseline and drags the
-   * text out of line with the absolutely positioned bullet.
-   */
-  private makeIconRow(
-    ulEl: Element,
-    options: {
-      bullet: string;
-      title: string;
-      description?: string;
-      descriptionCls?: string;
-      areas?: string[];
-      isActive?: boolean;
-      isPrivate?: boolean;
-      onActivate?: () => void;
-    },
-  ): { liEl: HTMLElement; titleEl: HTMLElement } {
-    const isActive = options.isActive ?? false;
-    const isPrivate = options.isPrivate ?? false;
-
-    const liEl = ulEl.createEl("li", { cls: "dw-list-item is-row" });
-    liEl.style.setProperty("--emoji-bullet", `"${options.bullet}"`);
-
-    const titleEl = liEl.createEl(isActive ? "span" : "div", {
-      text: isPrivate ? redactText(options.title) : options.title,
-      cls: isActive ? "dynamic-widget-active-file" : "dw-list-title",
-    });
-    if (isPrivate) {
-      titleEl.classList.add("dynamic-widget-private");
-    }
-
-    const areas = options.areas ?? [];
-    if (options.description || areas.length > 0) {
-      const metaEl = liEl.createEl("div", {
-        cls: options.descriptionCls
-          ? `dw-list-meta ${options.descriptionCls}`
-          : "dw-list-meta",
-      });
-      if (options.description) metaEl.createSpan({ text: options.description });
-      appendAreaPills(metaEl, this.app, isPrivate ? [] : areas, this.plugin.privateMode);
-    }
-
-    const onActivate = options.onActivate;
-    if (!isActive && onActivate) {
-      const activate = (event: Event): void => {
-        event.preventDefault();
-        onActivate();
-      };
-      liEl.setAttribute("role", "button");
-      liEl.setAttribute("tabindex", "0");
-      liEl.addEventListener("click", activate);
-      liEl.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") activate(event);
-      });
-    }
-
-    return { liEl, titleEl };
-  }
-
   private makeEventNoteRows(
     entries: { file: TFile; date: Date; hasTime: boolean }[],
   ): Element {
@@ -931,8 +828,9 @@ export class DynamicWidgetView extends ItemView {
       );
 
       const isActive = activeFile?.path === file.path;
-      const { liEl } = this.makeIconRow(ulEl, {
+      const { liEl } = noteRow(ulEl, this.app, this.plugin.privateMode, {
         bullet: noteBullet(this.app, file, DEFAULT_EVENT_BULLET),
+        cover: noteCover(this.app, file),
         title: label,
         description: formatEventNoteWhen(date, hasTime),
         descriptionCls: "calendar-event-meta",
@@ -1668,7 +1566,7 @@ export class DynamicWidgetView extends ItemView {
         const lineage = choice.lineage.filter((name) => name !== choice.area);
         const isApplied = applied.has(choice.area);
 
-        const { liEl, titleEl } = this.makeIconRow(ulEl, {
+        const { liEl, titleEl } = noteRow(ulEl, this.app, this.plugin.privateMode, {
           bullet: areaIcon(this.app, choice.area) ?? DEFAULT_BULLET,
           title: choice.area,
           description: lineage.length > 0 ? lineage.join(" \u2039 ") : undefined,

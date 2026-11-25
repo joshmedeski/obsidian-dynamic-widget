@@ -1,6 +1,7 @@
 import type { App, TFile } from "obsidian";
 import { appendAreaPills, noteAreas } from "./area-pill";
 import type { CalendarEvent } from "./calendar";
+import { noteCover, noteRow } from "./note-row";
 import {
   areaIcon,
   areasForCalendar,
@@ -193,12 +194,6 @@ export function renderEventRows(
 ): void {
   const notes = eventNotesByCalendarId(app);
   for (const ev of events) {
-    const liEl = ulEl.createEl("li", {
-      cls: "dw-list-item is-row",
-    });
-    liEl.setAttribute("role", "button");
-    liEl.setAttribute("tabindex", "0");
-
     // Once an event has been captured, the note is the thing worth showing --
     // it carries any rename or icon the event title doesn't know about.
     const note = eventNoteFor(notes, ev);
@@ -219,18 +214,13 @@ export function renderEventRows(
       : (CALENDAR_STYLES[ev.calendar]?.icon ??
         areas.map((area) => areaIcon(app, area)).find(Boolean) ??
         DEFAULT_EVENT_BULLET);
-    liEl.style.setProperty("--emoji-bullet", `"${icon}"`);
-
-    const titleEl = liEl.createEl("div", {
-      text: isPrivate ? redactText(label) : label,
-      cls: "dw-list-title",
-    });
-    if (isPrivate) {
-      titleEl.classList.add("dynamic-widget-private");
-    }
-
-    const metaEl = liEl.createEl("div", {
-      cls: "dw-list-meta calendar-event-meta",
+    const { liEl, metaEl } = noteRow(ulEl, app, privateMode, {
+      bullet: icon,
+      cover: note ? noteCover(app, note) : null,
+      title: label,
+      descriptionCls: "calendar-event-meta",
+      isPrivate,
+      onActivate: () => openOrCreateEventNote(app, ev),
     });
     metaEl.createEl("span", {
       text: ev.allDay
@@ -254,16 +244,7 @@ export function renderEventRows(
         sourceEl.classList.add("dynamic-widget-private");
       }
     }
-    liEl.addEventListener("click", () => {
-      openOrCreateEventNote(app, ev);
-    });
     onMiddleClick(liEl, () => openOrCreateEventNote(app, ev, true));
-    liEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        openOrCreateEventNote(app, ev);
-      }
-    });
   }
 }
 

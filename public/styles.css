@@ -54,15 +54,37 @@
 .dw-list-item:focus-visible .dw-list-title,
 .dynamic-widget-grid-item:hover .dynamic-widget-grid-name {
   color: var(--text-accent);
-  text-decoration: underline;
+  text-decoration: none;
 }
 
 /* Secondary line under a title: deadlines, event times, and so on. */
 .dw-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4em;
   font-size: var(--font-smaller);
   line-height: 1.2;
   color: var(--text-muted);
   margin-top: 0.1em;
+}
+
+.dw-list-meta:empty {
+  display: none;
+}
+
+.dw-list-item.has-cover::before {
+  content: none;
+}
+
+.dw-list-cover {
+  position: absolute;
+  left: var(--dw-row-inset-x);
+  top: calc(var(--dw-row-inset-y) + 0.05em);
+  width: 1.2em;
+  height: 1.2em;
+  object-fit: cover;
+  border-radius: var(--radius-s);
 }
 
 /* Items where the whole row is the click target, not just the title. Opting
@@ -78,7 +100,7 @@
 
 .dw-list-item.is-row:hover,
 .dw-list-item.is-row:focus-visible {
-  background: var(--background-modifier-hover);
+  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
   outline: none;
 }
 
@@ -1451,92 +1473,12 @@
   color: var(--text-normal);
 }
 
-.home-widget .dw-list {
-  --dw-row-inset-x: 0.4em;
-  --dw-row-inset-y: 0.25em;
-}
-
-.home-widget .dw-list-item.is-row {
-  border-radius: 8px;
-}
-
 /* Active projects */
 .home-projects {
   container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
   column-gap: 1.5rem;
-}
-
-.home-project {
-  --area-color: var(--interactive-accent);
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.65rem 0.6rem;
-  border-bottom: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-}
-
-.home-project.is-text-only {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.home-project:hover {
-  background: var(--background-modifier-hover);
-}
-
-.home-project-art {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-}
-
-.home-project-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.home-project-title,
-.home-project-next {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.home-project-line {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  min-width: 0;
-  margin-top: 0.25rem;
-}
-
-.home-project-title {
-  font-weight: 600;
-}
-
-.home-project:hover .home-project-title {
-  color: var(--text-accent);
-}
-
-.home-project-next {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-muted);
-}
-
-.home-project-tags {
-  flex: none;
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
 }
 
 .area-pill,
@@ -1549,13 +1491,6 @@
 .area-pill {
   color: var(--area-color, var(--text-muted));
   background: color-mix(in oklch, var(--area-color, var(--text-muted)) 15%, transparent);
-}
-
-.dw-list-meta:has(> .area-pill) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.4em;
 }
 
 .dw-list-meta .area-pill {
@@ -1580,7 +1515,7 @@
   border-radius: 50%;
   background:
     radial-gradient(closest-side, var(--background-primary) 62%, transparent 64%),
-    conic-gradient(var(--area-color) calc(var(--pct) * 1%), var(--background-modifier-border) 0);
+    conic-gradient(var(--area-color, var(--interactive-accent)) calc(var(--pct) * 1%), var(--background-modifier-border) 0);
 }
 
 .home-project-count {
@@ -1663,6 +1598,16 @@
   transform: translateY(-3px);
 }
 
+.home-shelf-progress {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.1em 0.55em;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+  font-variant-numeric: tabular-nums;
+}
+
 .home-shelf-title {
   margin-top: 0.6rem;
   font-weight: 600;
@@ -1675,16 +1620,6 @@
 
 .home-shelf-item:hover .home-shelf-title {
   color: var(--text-accent);
-}
-
-.home-shelf-progress {
-  display: inline-block;
-  margin-top: 0.35rem;
-  padding: 0.1em 0.55em;
-  border-radius: 999px;
-  color: var(--text-muted);
-  background: var(--background-modifier-hover);
-  font-variant-numeric: tabular-nums;
 }
 
 .home-people .home-shelf-item {
