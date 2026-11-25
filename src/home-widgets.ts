@@ -40,7 +40,7 @@ export interface HomeWidget {
   render(el: HTMLElement, ctx: WidgetContext): void | Promise<void>;
 }
 
-const RECENT_LISTENS = 6;
+const RECENT_LISTENS = 8;
 const RECENT_PEOPLE = 8;
 
 const MEDIA: Record<string, number> = {
@@ -489,8 +489,7 @@ const recentEvents: HomeWidget = {
 
 const media: HomeWidget = {
   id: "media",
-  title: "🍿 Media",
-  count: (app) => activeMedia(app).length,
+  title: "",
   column: "main",
   render(el, ctx) {
     const { app } = ctx;
@@ -582,7 +581,7 @@ function heatmapGrid(el: HTMLElement): { key: string; cell: HTMLElement; index: 
     if (!first || week - lastLabelWeek < MIN_MONTH_LABEL_GAP) continue;
     const [year, month] = first.split("-").map(Number);
     const label = grid.createDiv({
-      text: `${new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })}${month === 1 ? ` (${String(year).slice(-2)})` : ""}`,
+      text: new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" }),
       cls: "home-heatmap-month",
     });
     label.style.gridColumn = `${week + 2} / span ${MIN_MONTH_LABEL_GAP}`;
@@ -605,9 +604,8 @@ function heatmapGrid(el: HTMLElement): { key: string; cell: HTMLElement; index: 
 
 const days: HomeWidget = {
   id: "days",
-  title: `${FOLDER_ICONS.Days} Days`,
+  title: "",
   column: "main",
-  onTitleClick: openToday,
   render(el, ctx) {
     const { app } = ctx;
     const byDay = new Map(
@@ -638,7 +636,7 @@ const days: HomeWidget = {
 
 const people: HomeWidget = {
   id: "people",
-  title: `${FOLDER_ICONS.Relationships} Recent Relationships`,
+  title: "",
   column: "main",
   render(el, ctx) {
     const { app } = ctx;
@@ -686,7 +684,7 @@ const people: HomeWidget = {
 
 const listens: HomeWidget = {
   id: "listens",
-  title: "🎧 Recent Listens",
+  title: "",
   column: "main",
   render(el, ctx) {
     const { app } = ctx;
@@ -726,13 +724,13 @@ const listens: HomeWidget = {
 
 export const HOME_WIDGETS: HomeWidget[] = [
   projects,
+  people,
+  days,
   listens,
   inbox,
   waiting,
   recentEvents,
   wins,
-  people,
   media,
-  days,
   rediscover,
 ];
