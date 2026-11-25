@@ -1,7 +1,24 @@
-import { ItemView, type TFile, type WorkspaceLeaf } from "obsidian";
-import { getChildAreas, getTopLevelAreas } from "./areas-hierarchy";
+import {
+  type App,
+  debounce,
+  ItemView,
+  type TFile,
+  type WorkspaceLeaf,
+} from "obsidian";
+import { noteAreas } from "./area-pill";
+import {
+  type AreaNode,
+  collectAreaNames,
+  getAreaHierarchy,
+} from "./areas-hierarchy";
 import type DynamicWidgetPlugin from "./main";
-import { isFilePrivate, isValidHex, noteBullet, redactText } from "./utils";
+import {
+  FOLDER_ICONS,
+  isFilePrivate,
+  isValidHex,
+  noteBullet,
+  redactText,
+} from "./utils";
 
 export const VIEW_TYPE_AREAS = "areas-view";
 
@@ -42,37 +59,11 @@ export class AreasView extends ItemView {
 
     this.renderContent();
 
-    this.registerEvent(
-      this.app.metadataCache.on("changed", (file: TFile) => {
-        if (file.path.startsWith("Areas/")) {
-          this.renderContent();
-        }
-      }),
-    );
-
-    this.registerEvent(
-      this.app.vault.on("create", (file) => {
-        if (file.path.startsWith("Areas/")) {
-          this.renderContent();
-        }
-      }),
-    );
-
-    this.registerEvent(
-      this.app.vault.on("rename", (file, oldPath) => {
-        if (file.path.startsWith("Areas/") || oldPath.startsWith("Areas/")) {
-          this.renderContent();
-        }
-      }),
-    );
-
-    this.registerEvent(
-      this.app.vault.on("delete", (file) => {
-        if (file.path.startsWith("Areas/")) {
-          this.renderContent();
-        }
-      }),
-    );
+    const rerender = debounce(() => this.renderContent(), 500, true);
+    this.registerEvent(this.app.metadataCache.on("changed", rerender));
+    this.registerEvent(this.app.vault.on("create", rerender));
+    this.registerEvent(this.app.vault.on("rename", rerender));
+    this.registerEvent(this.app.vault.on("delete", rerender));
   }
 
   // biome-ignore lint/suspicious/useAwait: Obsidian's API requires this to be async
@@ -88,7 +79,7 @@ export class AreasView extends ItemView {
       cls: "areas-view-title",
     });
 
-    const areas = getTopLevelAreas(this.app);
+    const areas = getAreaHierarchy(this.app);
     if (areas.length === 0) {
       this.contentEl.createEl("p", {
         text: "No top-level areas found.",
@@ -97,7 +88,10 @@ export class AreasView extends ItemView {
       return;
     }
 
-    for (const file of areas) {
+    const counts = folderCounter(this.app);
+
+    for (const node of areas) {
+      const file = node.file;
       const metadata = this.app.metadataCache.getFileCache(file);
       const isPrivate =
         this.plugin.privateMode && isFilePrivate(this.app, file);
@@ -122,7 +116,6 @@ export class AreasView extends ItemView {
         section.style.setProperty("--area-color", color);
       }
 
-      // Top-level area as h1
       const h1 = section.createEl("h1", {
         text: displayName,
         cls: "areas-view-heading",
@@ -136,7 +129,8 @@ export class AreasView extends ItemView {
         });
       }
 
-      // Description paragraph
+      renderCounts(section, counts(node));
+
       const description = metadata?.frontmatter?.description;
       if (description) {
         const descText = isPrivate
@@ -151,70 +145,100 @@ export class AreasView extends ItemView {
         }
       }
 
-      // Child areas as bullet list
-      const children = getChildAreas(this.app, file.basename);
-      if (children.length > 0) {
-        const ul = section.createEl("ul", {
-          cls: "areas-view-children",
-        });
-
-        for (const child of children) {
-          const childPrivate =
-            this.plugin.privateMode && isFilePrivate(this.app, child);
-          const childName = `${noteBullet(this.app, child)} ${
-            childPrivate ? redactText(child.basename) : child.basename
-          }`;
-
-          const li = ul.createEl("li");
-
-          const childLink = li.createEl("a", {
-            text: childName,
-            cls: "dw-list-title areas-view-child-link",
-          });
-          if (childPrivate) {
-            childLink.classList.add("dynamic-widget-private");
-          } else {
-            childLink.addEventListener("click", (e) => {
-              e.preventDefault();
-              this.app.workspace.getLeaf("tab").openFile(child);
-            });
-          }
-
-          // Grandchildren inline with →
-          const grandchildren = getChildAreas(this.app, child.basename);
-          if (grandchildren.length > 0) {
-            li.createEl("span", {
-              text: " \u2192 ",
-              cls: "areas-view-arrow",
-            });
-            for (let i = 0; i < grandchildren.length; i++) {
-              const gc = grandchildren[i];
-              const gcPrivate =
-                this.plugin.privateMode && isFilePrivate(this.app, gc);
-              const gcName = `${noteBullet(this.app, gc)} ${
-                gcPrivate ? redactText(gc.basename) : gc.basename
-              }`;
-
-              const gcLink = li.createEl("a", {
-                text: gcName,
-                cls: "dw-list-title areas-view-grandchild",
-              });
-              if (gcPrivate) {
-                gcLink.classList.add("dynamic-widget-private");
-              } else {
-                gcLink.addEventListener("click", (e) => {
-                  e.preventDefault();
-                  this.app.workspace.getLeaf("tab").openFile(gc);
-                });
-              }
-
-              if (i < grandchildren.length - 1) {
-                li.createEl("span", { text: ", " });
-              }
-            }
-          }
-        }
-      }
+      this.renderChildren(section, node.children, counts);
     }
+  }
+
+  private renderChildren(
+    parent: HTMLElement,
+    children: AreaNode[],
+    counts: (node: AreaNode) => [string, number][],
+  ): void {
+    if (children.length === 0) return;
+    const grid = parent.createDiv({ cls: "areas-view-grid" });
+
+    for (const child of children) {
+      const card = grid.createDiv({ cls: "areas-view-card" });
+      this.areaLink(card.createDiv({ cls: "areas-view-card-title" }), child);
+      renderCounts(card, counts(child));
+      this.renderRows(card, child.children, counts);
+    }
+  }
+
+  private renderRows(
+    parent: HTMLElement,
+    nodes: AreaNode[],
+    counts: (node: AreaNode) => [string, number][],
+  ): void {
+    if (nodes.length === 0) return;
+    const list = parent.createDiv({ cls: "areas-view-rows" });
+    for (const node of nodes) {
+      const row = list.createDiv({ cls: "areas-view-row" });
+      this.areaLink(row, node);
+      renderCounts(row, counts(node));
+      this.renderRows(row, node.children, counts);
+    }
+  }
+
+  private areaLink(parent: HTMLElement, node: AreaNode): void {
+    const isPrivate =
+      this.plugin.privateMode && isFilePrivate(this.app, node.file);
+    const link = parent.createEl("a", {
+      text: `${noteBullet(this.app, node.file)} ${
+        isPrivate ? redactText(node.file.basename) : node.file.basename
+      }`,
+      cls: "dw-list-title areas-view-link",
+    });
+    if (isPrivate) {
+      link.classList.add("dynamic-widget-private");
+      return;
+    }
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.app.workspace.getLeaf("tab").openFile(node.file);
+    });
+  }
+}
+
+const COUNTED_FOLDERS = [
+  "Inbox",
+  "Projects/Active",
+  "Projects/Waiting For",
+  "Projects/Someday Maybe",
+  "Goals",
+  "Relationships",
+  "Resources",
+  "Events",
+  "Archives",
+];
+
+export function folderCounter(
+  app: App,
+): (node: AreaNode) => [string, number][] {
+  const notes = app.vault.getMarkdownFiles().flatMap((file) => {
+    const folder = COUNTED_FOLDERS.find((f) => file.path.startsWith(`${f}/`));
+    return folder ? [{ folder, areas: noteAreas(app, file) }] : [];
+  });
+
+  return (node) => {
+    const names = new Set(collectAreaNames(node));
+    return COUNTED_FOLDERS.map((folder): [string, number] => [
+      folder,
+      notes.filter(
+        (n) => n.folder === folder && n.areas.some((a) => names.has(a)),
+      ).length,
+    ]).filter(([, count]) => count > 0);
+  };
+}
+
+export function renderCounts(el: HTMLElement, counts: [string, number][]): void {
+  if (counts.length === 0) return;
+  const row = el.createDiv({ cls: "areas-view-counts" });
+  for (const [folder, count] of counts) {
+    row.createSpan({
+      cls: "areas-view-count",
+      text: `${FOLDER_ICONS[folder]} ${count}`,
+      attr: { title: folder.replace("Projects/", "") },
+    });
   }
 }

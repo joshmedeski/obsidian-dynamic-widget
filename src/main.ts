@@ -3,7 +3,8 @@ import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
-import { AreasView, VIEW_TYPE_AREAS } from './areas-view';
+import { AreasView, folderCounter, renderCounts, VIEW_TYPE_AREAS } from './areas-view';
+import { findAreaNode } from './areas-hierarchy';
 import { CalendarMonthView, VIEW_TYPE_CALENDAR_MONTH } from './calendar-month-view';
 import {
   FolderTriageView,
@@ -423,6 +424,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       const tabTitleEl = (leaf as WorkspaceLeaf & { tabHeaderInnerTitleEl?: HTMLElement }).tabHeaderInnerTitleEl;
       const file = view.file;
       const existing = inlineTitleEl?.parentElement?.querySelector('.day-note-title');
+      inlineTitleEl?.parentElement?.querySelector('.area-note-counts')?.remove();
 
       const breadcrumbEls = view.containerEl.querySelectorAll<HTMLElement>(
         '.view-header-title-parent .view-header-breadcrumb',
@@ -460,6 +462,13 @@ export default class DynamicWidgetPlugin extends Plugin {
       }
       headerTitleEl?.setAttribute('data-note-icon', icon);
       tabTitleEl?.setText(`${icon} ${title}`);
+
+      if (inlineTitleEl && file.parent?.path === 'Areas') {
+        const node = findAreaNode(this.app, file.basename) ?? { file, priority: null, children: [] };
+        const countsEl = createDiv('area-note-counts');
+        renderCounts(countsEl, folderCounter(this.app)(node));
+        inlineTitleEl.insertAdjacentElement('afterend', countsEl);
+      }
     });
   }
 

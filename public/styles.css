@@ -411,6 +411,10 @@ h4.dynamic-widget-time-group-label:first-of-type {
   padding: var(--file-margins);
 }
 
+.areas-view-content {
+  font-size: 1.15em;
+}
+
 .areas-view-title {
   font-size: calc(var(--inline-title-size) * 1.5);
   font-weight: var(--inline-title-weight);
@@ -422,13 +426,11 @@ h4.dynamic-widget-time-group-label:first-of-type {
   margin-top: 0;
   margin-bottom: 1em;
   color: var(--text-muted);
+  max-width: 70ch;
 }
 
 .areas-view-heading {
   margin-bottom: 0.25em;
-}
-
-.areas-view-heading {
   cursor: pointer;
 }
 
@@ -436,23 +438,50 @@ h4.dynamic-widget-time-group-label:first-of-type {
   color: var(--text-accent);
 }
 
-.areas-view-children {
-  margin-top: 0;
-  padding-left: 1.5em;
-  font-size: var(--font-text-size);
+.areas-view-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18em, 1fr));
+  gap: 0.75em;
 }
 
-/* Base and hover come from .dw-list-title; only the weight differs here. */
-.areas-view-child-link {
+.areas-view-card {
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 0.75em 1em;
+}
+
+.areas-view-card-title {
+  font-size: 1.2em;
   font-weight: var(--bold-weight);
+  margin-bottom: 0.4em;
 }
 
-.areas-view-arrow {
-  color: var(--text-muted);
+.areas-view-rows {
+  margin-top: 0.6em;
+  border-top: 1px solid var(--background-modifier-border);
 }
 
-.areas-view-grandchild {
-  font-weight: normal;
+.areas-view-row {
+  padding-top: 0.5em;
+}
+
+.areas-view-row .areas-view-rows {
+  border-top: none;
+  margin-top: 0;
+  padding-left: 1.25em;
+}
+
+.areas-view-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75em;
+  margin: 0.25em 0 0.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.areas-view-count {
+  cursor: default;
 }
 
 .areas-view-empty {
@@ -481,7 +510,12 @@ h4.dynamic-widget-time-group-label:first-of-type {
   box-sizing: border-box;
 }
 
+.areas-view-section {
+  margin-bottom: 1.5em;
+}
+
 .areas-view-section.has-color {
+  width: auto;
   padding: 0.75em 1em;
   margin-bottom: 1.5em;
 }
@@ -1822,4 +1856,8 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .calendar-month-status {
   font-size: var(--font-smaller);
   color: var(--text-muted);
+}
+
+.area-note-counts .areas-view-counts {
+  margin: 0 0 1em;
 }

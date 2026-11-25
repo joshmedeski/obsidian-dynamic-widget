@@ -100,6 +100,18 @@ export function areaOrder(app: App): Map<string, number> {
   return order;
 }
 
+export function findAreaNode(app: App, name: string): AreaNode | null {
+  const walk = (nodes: AreaNode[]): AreaNode | null => {
+    for (const node of nodes) {
+      if (node.file.basename === name) return node;
+      const found = walk(node.children);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(getAreaHierarchy(app));
+}
+
 /** Collect all area names under a node (the node itself + all descendants) */
 export function collectAreaNames(node: AreaNode): string[] {
   const names = [node.file.basename];
