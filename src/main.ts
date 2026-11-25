@@ -213,6 +213,19 @@ export default class DynamicWidgetPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: 'open-random-someday-maybe',
+      name: 'Open Random Someday Maybe',
+      callback: () => {
+        const notes = this.app.vault
+          .getMarkdownFiles()
+          .filter((f) => f.path.startsWith('Projects/Someday Maybe/'));
+        if (notes.length === 0) return;
+        const note = notes[Math.floor(Math.random() * notes.length)];
+        void this.app.workspace.getLeaf(false).openFile(note);
+      },
+    });
+
     // Private mode toggle command
     this.addCommand({
       id: 'toggle-private-mode',
