@@ -5,6 +5,7 @@ import { type CalendarEvent, fetchEventsForDate } from "./calendar";
 import type DynamicWidgetPlugin from "./main";
 import {
   areasForCalendar,
+  computeRelativeDateGroups,
   dayFileNameRegex,
   eventNoteWhen,
   FOLDER_ICONS,
@@ -401,18 +402,17 @@ const waiting: HomeWidget = {
   count: (app) => filesIn(app, "Projects/Waiting For").length,
   column: "side",
   render(el, ctx) {
-    const files = filesIn(ctx.app, "Projects/Waiting For").sort((a, b) => a.stat.ctime - b.stat.ctime);
-    fileList(
-      ctx,
-      el,
-      files,
-      (file) => {
-        const people = ctx.plugin.privateMode ? [] : links(frontmatter(ctx.app, file).with);
-        return [people.join(", "), `waiting since ${ago(file.stat.ctime)}`].filter(Boolean).join(" · ");
-      },
-      "Nothing pending.",
-      Infinity,
-    );
+    const files = filesIn(ctx.app, "Projects/Waiting For").sort((a, b) => b.stat.mtime - a.stat.mtime);
+    if (files.length === 0) {
+      el.createEl("p", { text: "Nothing pending.", cls: "home-widget-empty" });
+      return;
+    }
+    for (const group of computeRelativeDateGroups(new Date())) {
+      const inGroup = files.filter((f) => f.stat.mtime >= group.minMs && f.stat.mtime < group.maxMs);
+      if (inGroup.length === 0) continue;
+      el.createEl("h4", { text: group.label, cls: "dynamic-widget-time-group-label" });
+      fileList(ctx, el, inGroup, () => undefined, "", Infinity);
+    }
   },
 };
 

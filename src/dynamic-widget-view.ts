@@ -48,6 +48,7 @@ import {
   redactText,
   resolveCoverFile,
   simplifyWikiLink,
+  computeRelativeDateGroups,
 } from "./utils";
 import { noteCover, noteRow } from "./note-row";
 
@@ -253,64 +254,6 @@ export class DynamicWidgetView extends ItemView {
     return sectionEl;
   }
 
-  private computeRelativeDateGroups(
-    now: Date,
-  ): { label: string; minMs: number; maxMs: number }[] {
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    ).getTime();
-
-    const startOfYesterday = startOfToday - 86400000;
-
-    // Monday of this week (ISO: Monday = 1)
-    const dayOfWeek = now.getDay(); // 0=Sun, 1=Mon, ...
-    const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const startOfThisWeek = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() - daysFromMonday,
-    ).getTime();
-
-    const startOfLastWeek = startOfThisWeek - 7 * 86400000;
-
-    const startOfThisMonth = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      1,
-    ).getTime();
-
-    const startOfLastMonth = new Date(
-      now.getFullYear(),
-      now.getMonth() - 1,
-      1,
-    ).getTime();
-
-    const startOfThisYear = new Date(now.getFullYear(), 0, 1).getTime();
-    const startOfLastYear = new Date(now.getFullYear() - 1, 0, 1).getTime();
-
-    return [
-      { label: "Today", minMs: startOfToday, maxMs: Number.POSITIVE_INFINITY },
-      { label: "Yesterday", minMs: startOfYesterday, maxMs: startOfToday },
-      { label: "This Week", minMs: startOfThisWeek, maxMs: startOfYesterday },
-      { label: "Last Week", minMs: startOfLastWeek, maxMs: startOfThisWeek },
-      {
-        label: "This Month",
-        minMs: startOfThisMonth,
-        maxMs: startOfLastWeek,
-      },
-      {
-        label: "Last Month",
-        minMs: startOfLastMonth,
-        maxMs: startOfThisMonth,
-      },
-      { label: "This Year", minMs: startOfThisYear, maxMs: startOfLastMonth },
-      { label: "Last Year", minMs: startOfLastYear, maxMs: startOfThisYear },
-      { label: "Previously", minMs: 0, maxMs: startOfLastYear },
-    ];
-  }
-
   private makeUlLinkListWithRelativeDateGroups(
     title: string,
     files: TFile[],
@@ -319,7 +262,7 @@ export class DynamicWidgetView extends ItemView {
       return document.createElement("div");
     }
 
-    const groups = this.computeRelativeDateGroups(new Date());
+    const groups = computeRelativeDateGroups(new Date());
     const sectionEl = document.createElement("section");
     sectionEl.createEl("h3", { text: title });
 
@@ -790,7 +733,7 @@ export class DynamicWidgetView extends ItemView {
     // Years of meetings pile up behind an active area, so the past gets the
     // same relative-date buckets the other sections use -- keyed on the
     // event's own date rather than when the file was last touched.
-    for (const bucket of this.computeRelativeDateGroups(now)) {
+    for (const bucket of computeRelativeDateGroups(now)) {
       groups.push({
         label: bucket.label,
         entries: past.filter(

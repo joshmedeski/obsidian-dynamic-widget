@@ -414,3 +414,60 @@ export function formatDayNoteTitle(basename: string): string {
   if (isSameLocalDay(date, yesterday)) return `${label} (yesterday)`;
   return label;
 }
+
+export function computeRelativeDateGroups(
+  now: Date,
+): { label: string; minMs: number; maxMs: number }[] {
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+
+  const startOfYesterday = startOfToday - 86400000;
+
+  const dayOfWeek = now.getDay();
+  const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const startOfThisWeek = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - daysFromMonday,
+  ).getTime();
+
+  const startOfLastWeek = startOfThisWeek - 7 * 86400000;
+
+  const startOfThisMonth = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    1,
+  ).getTime();
+
+  const startOfLastMonth = new Date(
+    now.getFullYear(),
+    now.getMonth() - 1,
+    1,
+  ).getTime();
+
+  const startOfThisYear = new Date(now.getFullYear(), 0, 1).getTime();
+  const startOfLastYear = new Date(now.getFullYear() - 1, 0, 1).getTime();
+
+  return [
+    { label: "Today", minMs: startOfToday, maxMs: Number.POSITIVE_INFINITY },
+    { label: "Yesterday", minMs: startOfYesterday, maxMs: startOfToday },
+    { label: "This Week", minMs: startOfThisWeek, maxMs: startOfYesterday },
+    { label: "Last Week", minMs: startOfLastWeek, maxMs: startOfThisWeek },
+    {
+      label: "This Month",
+      minMs: startOfThisMonth,
+      maxMs: startOfLastWeek,
+    },
+    {
+      label: "Last Month",
+      minMs: startOfLastMonth,
+      maxMs: startOfThisMonth,
+    },
+    { label: "This Year", minMs: startOfThisYear, maxMs: startOfLastMonth },
+    { label: "Last Year", minMs: startOfLastYear, maxMs: startOfThisYear },
+    { label: "Previously", minMs: 0, maxMs: startOfLastYear },
+  ];
+}

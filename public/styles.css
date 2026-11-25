@@ -165,7 +165,7 @@
 }
 
 /* Time group sub-section labels */
-.dynamic-widget-content section h4.dynamic-widget-time-group-label {
+h4.dynamic-widget-time-group-label {
   margin-top: 0.75em;
   margin-bottom: 0.25em;
   font-size: var(--font-smaller);
@@ -175,9 +175,7 @@
   letter-spacing: 0.04em;
 }
 
-.dynamic-widget-content
-  section
-  h4.dynamic-widget-time-group-label:first-of-type {
+h4.dynamic-widget-time-group-label:first-of-type {
   margin-top: 0.25em;
 }
 
