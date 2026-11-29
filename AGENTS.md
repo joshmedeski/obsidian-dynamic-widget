@@ -12,12 +12,12 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run build` | `npm run check` then a minified production bundle. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts` and `scripts/check-month-grid.ts`, assert-based checks of the area graph layout and calendar month grid. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts` and `scripts/check-month-grid.ts`, assert-based checks of the area graph and galaxy layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
 - Run `npm run build` before committing (it includes `npm run check`). CI runs the same chain.
-- The only automated check is `npm test`, for `src/area-graph.ts` and `src/month-grid.ts`. Verify everything else by hand in Obsidian — see `CONTRIBUTING.md`.
+- The only automated check is `npm test`, for `src/area-graph.ts`, `src/area-galaxy.ts` and `src/month-grid.ts`. Verify everything else by hand in Obsidian — see `CONTRIBUTING.md`.
 
 ## Layout
 
@@ -134,6 +134,48 @@ it shares any note with, since cross-branch sharing between leaves only shows
 as overlapping containers. Private notes, private areas, and every area under a
 private ancestor are left out, whatever the private-mode toggle says. The
 layout is computed once when the view opens; it does not follow edits.
+
+## Area galaxy
+
+**Open Area Galaxy** (`src/area-galaxy-view.ts`) draws every note, private
+ones included, as a star in 3D with `three`. Positions come from `src/area-galaxy.ts` (no
+`obsidian` import, checked by `npm test`), not a force simulation: each area
+gets an anchor on a Fibonacci sphere around its parent (top-level areas on a
+sphere bent into two brain hemispheres by `brainShape`), pushed out only as far
+as its own and its neighbours' extents need (`fitShell`). Siblings that share
+notes take neighbouring slots (`arrange`) and may overlap deeper, in proportion
+to how much they share (`AFFINITY_PULL`), and a note sits at the
+mean of its areas' anchors plus a Gaussian offset seeded by its path, so the
+layout is the same every time and multi-area notes land between clusters.
+`Brain/North Star.md` is pinned at the origin and drawn with its own colour and
+rotating four-point sprite. The rest of `Brain/` rings it, and top-level areas
+are pushed outside that ring. Archived areas (`Archives/*.md` with
+`type: area`) are drawn dim, grey and still. One whose parent is live stays
+inside that family; the rest form a ring outside the live sky. A note sits
+with its live areas if it has any, and is dimmed only when every area it has
+is archived. Archived areas in the outer ring never get a label; an archived
+child of a live area shows a dim italic label only once you drill into its
+parent. The **Archived** button hides their stars and labels. Area-less `Days/` notes form a
+**Days** section placed like a top-level area (synthetic `Days` and year areas
+are added before layout), split into one sub-cluster per year
+(`yearOf` reads the `YYYY-MM-DD` in the path; others go to `Undated`), so the
+year labels appear once you click Days. Every other area-less note joins one
+**Unsorted** cluster hanging below the core like a brain stem; roots are pushed
+off it as an obstacle. A note counts as area-less when
+none of its `areas:` names a known area.
+Star size comes from backlinks and word count (`file.stat.size / 6`, so no
+file reads are needed). Swirl, twinkle and the intro run in the shader. `swirl()`
+in the layout module mirrors the GLSL so that CPU picking matches what is drawn;
+change both together. Only top-level labels show by default; clicking an area
+label flies to it and reveals its children's labels (and keeps every ancestor's
+children open, so you can drill down); `Escape` goes up one level, back to
+the home view from a top-level area, and double-click resets. Each frame,
+`spreadLabels` nudges colliding labels into free rows above or below their
+anchor (bigger, shallower areas keep their spot), preferring last frame's row so
+labels don't jump as the camera orbits. A faint seeded backdrop of `SKY_STARS` sits on a
+sphere that follows the camera, so it never comes closer and can't be picked.
+The layout is computed once, when the
+view opens.
 
 ## Folder triage
 

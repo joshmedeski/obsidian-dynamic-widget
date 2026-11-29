@@ -1,5 +1,6 @@
 import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
 
+import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
@@ -90,6 +91,8 @@ export default class DynamicWidgetPlugin extends Plugin {
       VIEW_TYPE_AREA_GRAPH,
       (leaf) => new AreaGraphView(leaf)
     );
+
+    this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
 
     // Register the someday maybe view
     this.registerView(
@@ -202,6 +205,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Area Graph',
       callback: () => {
         this.activateAreaGraphView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-area-galaxy-view',
+      name: 'Open Area Galaxy',
+      callback: () => {
+        void this.activateAreaGalaxyView();
       },
     });
 
@@ -398,6 +409,12 @@ export default class DynamicWidgetPlugin extends Plugin {
       type: VIEW_TYPE_AREA_GRAPH,
       active: true,
     });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateAreaGalaxyView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_AREA_GALAXY, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 

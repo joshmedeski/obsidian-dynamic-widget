@@ -1,5 +1,5 @@
 import type { App, TFile } from "obsidian";
-import { normalizeAreasFrontmatter, simplifyWikiLink } from "./utils";
+import { isFilePrivate, normalizeAreasFrontmatter, simplifyWikiLink } from "./utils";
 
 export interface AreaNode {
   file: TFile;
@@ -154,4 +154,24 @@ export function getAreaAncestors(app: App, areaName: string): string[] {
   }
 
   return chain;
+}
+
+export function areasOf(app: App, file: TFile): string[] {
+  const raw = app.metadataCache.getFileCache(file)?.frontmatter?.areas;
+  if (!raw) return [];
+  return normalizeAreasFrontmatter(raw).map(simplifyWikiLink);
+}
+
+export function visibleAreaFiles(app: App): TFile[] {
+  const all = getAllAreaFiles(app);
+  const fileByName = new Map(all.map((f) => [f.basename, f]));
+  const hidden = (file: TFile): boolean => {
+    const seen = new Set<string>();
+    for (let f: TFile | undefined = file; f && !seen.has(f.basename); f = fileByName.get(areasOf(app, f)[0])) {
+      seen.add(f.basename);
+      if (isFilePrivate(app, f)) return true;
+    }
+    return false;
+  };
+  return all.filter((f) => !hidden(f));
 }

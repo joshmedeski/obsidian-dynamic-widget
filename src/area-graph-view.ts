@@ -1,4 +1,4 @@
-import { ItemView, type TFile } from "obsidian";
+import { ItemView } from "obsidian";
 import {
   type Circle,
   type Overlap,
@@ -8,15 +8,13 @@ import {
   layoutAreaGraph,
   placeLabels,
 } from "./area-graph";
-import { getAllAreaFiles } from "./areas-hierarchy";
+import { areasOf, visibleAreaFiles } from "./areas-hierarchy";
 import {
   isFilePrivate,
   resolveCoverFile,
   isValidHex,
-  normalizeAreasFrontmatter,
   onMiddleClick,
   openInTab,
-  simplifyWikiLink,
 } from "./utils";
 
 export const VIEW_TYPE_AREA_GRAPH = "area-graph-view";
@@ -62,39 +60,19 @@ export class AreaGraphView extends ItemView {
     this.app.workspace.onLayoutReady(() => this.render());
   }
 
-  private areasOf(file: TFile): string[] {
-    const raw = this.app.metadataCache.getFileCache(file)?.frontmatter?.areas;
-    if (!raw) return [];
-    return normalizeAreasFrontmatter(raw).map(simplifyWikiLink);
-  }
-
-  private visibleAreaFiles(): TFile[] {
-    const all = getAllAreaFiles(this.app);
-    const fileByName = new Map(all.map((f) => [f.basename, f]));
-    const hidden = (file: TFile): boolean => {
-      const seen = new Set<string>();
-      for (let f: TFile | undefined = file; f && !seen.has(f.basename); f = fileByName.get(this.areasOf(f)[0])) {
-        seen.add(f.basename);
-        if (isFilePrivate(this.app, f)) return true;
-      }
-      return false;
-    };
-    return all.filter((f) => !hidden(f));
-  }
-
   private render(): void {
     this.contentEl.empty();
 
-    const areaFiles = this.visibleAreaFiles();
+    const areaFiles = visibleAreaFiles(this.app);
     const fileByName = new Map(areaFiles.map((f) => [f.basename, f]));
 
     const notes = this.app.vault
       .getMarkdownFiles()
       .filter((f) => !f.path.startsWith("Areas/") && !isFilePrivate(this.app, f))
-      .map((f) => this.areasOf(f));
+      .map((f) => areasOf(this.app, f));
 
     const graph = buildAreaGraph(
-      areaFiles.map((f) => ({ name: f.basename, parent: this.areasOf(f)[0] ?? null })),
+      areaFiles.map((f) => ({ name: f.basename, parent: areasOf(this.app, f)[0] ?? null })),
       notes,
     );
     const parentOf = new Map(graph.areas.map((a) => [a.name, a.parent]));
