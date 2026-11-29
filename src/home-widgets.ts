@@ -131,7 +131,7 @@ function stripMarkdown(text: string): string {
     .trim();
 }
 
-function mediaType(app: App, file: TFile): string | null {
+export function mediaType(app: App, file: TFile): string | null {
   const type = frontmatter(app, file).type;
   return typeof type === "string" && type in MEDIA ? type : null;
 }

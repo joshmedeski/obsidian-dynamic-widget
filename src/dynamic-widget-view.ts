@@ -25,7 +25,7 @@ import { FolderTriageView } from "./folder-triage-view";
 import { AreasView } from "./areas-view";
 import { HomeView, VIEW_TYPE_HOME } from "./home-view";
 import { VIEW_TYPE_CALENDAR_MONTH } from "./calendar-month-view";
-import { openToday, renderRecent, renderToday } from "./home-widgets";
+import { mediaType, openToday, renderRecent, renderToday } from "./home-widgets";
 import type DynamicWidgetPlugin from "./main";
 import {
   areaIcon,
@@ -1357,7 +1357,7 @@ export class DynamicWidgetView extends ItemView {
     title: string,
   ): void {
     const projects = allFiles.filter(
-      (f) => f.path.startsWith(folderPrefix) && f.extension === "md",
+      (f) => f.path.startsWith(folderPrefix) && f.extension === "md" && !mediaType(this.app, f),
     );
     if (projects.length === 0) return;
 

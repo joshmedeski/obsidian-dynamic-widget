@@ -1451,7 +1451,7 @@ h4.dynamic-widget-time-group-label:first-of-type {
 
 .home-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
   gap: 2.5rem 3rem;
 }
 
@@ -1614,7 +1614,6 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .home-shelf-item {
   flex: var(--cover-ratio) 1 0;
   min-width: 0;
-  max-width: calc(var(--cover-ratio) * 360px);
 }
 
 .home-shelf-cover {
