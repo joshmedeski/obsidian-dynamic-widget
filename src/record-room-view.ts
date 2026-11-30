@@ -1,15 +1,21 @@
 import { ItemView, type WorkspaceLeaf } from "obsidian";
 import type { CoverCache } from "./cover-cache";
-import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, WebGLRenderer } from "three";
+import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { collectRecordRoomData } from "./record-room-data";
-import { BACKGROUND, CAMERA_FAR, EYE, LOOK, createRecordRoom, describe } from "./record-room-scene";
+import { BACKGROUND, CAMERA_FAR, EYE, LOOK, createRecordRoom, describe, walker } from "./record-room-scene";
 import { openInTab } from "./utils";
 
 export const VIEW_TYPE_RECORD_ROOM = "record-room-view";
 
 const FOV = 60;
 const DRAG_THRESHOLD_PX = 4;
+const FLIP_DRAG_PX = 28;
+const FLIP_WHEEL = 60;
+const FLY_EASE = 8;
+const ARRIVED_M = 0.005;
+const MAX_FRAME_S = 0.1;
+const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: 1, KeyK: 1, ArrowUp: -1 };
 
 export class RecordRoomView extends ItemView {
   constructor(
@@ -82,20 +88,71 @@ export class RecordRoomView extends ItemView {
     controls.rotateSpeed = -0.4;
     controls.minPolarAngle = 0.5;
     controls.maxPolarAngle = 2.3;
+    const walk = walker(camera, controls.target);
+    let flight: { eye: Vector3; look: Vector3 } | null = null;
+    let home: { eye: Vector3; look: Vector3 } | null = null;
+    const enter = (bin: number, depth: number) => {
+      if (!room.browsing) home = flight ?? { eye: camera.position.clone(), look: controls.target.clone() };
+      walk.release();
+      room.browse(bin, depth);
+      controls.enabled = false;
+      flight = room.viewpoint();
+      tooltip.addClass("is-hidden");
+    };
+    const flip = (delta: number) => {
+      room.step(delta);
+      flight = room.viewpoint();
+    };
+    const leave = () => {
+      if (!room.browsing) return;
+      room.browse(null);
+      flight = home;
+    };
+    const open = (path: string, newTab: boolean) => {
+      const file = vault.getFileByPath(path);
+      if (file) openInTab(this.app, file, newTab);
+    };
+
+    this.contentEl.tabIndex = 0;
+    this.registerDomEvent(this.contentEl, "keydown", (e) => {
+      const b = room.browsing;
+      if (!b) return walk.keydown(e);
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code in FLIP_KEYS) flip(FLIP_KEYS[e.code]);
+      else if (e.key === "Escape") leave();
+      else if (e.key === "Enter") open(b.album.id, e.shiftKey);
+      else return;
+      e.preventDefault();
+    });
+    this.registerDomEvent(this.contentEl, "keyup", (e) => walk.keyup(e));
+    this.registerDomEvent(this.contentEl, "blur", () => walk.release());
     const raycaster = new Raycaster();
     const pointer = new Vector2();
     const pick = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      return room.pick(raycaster)?.album ?? null;
+      return room.pick(raycaster);
     };
     let down: { x: number; y: number } | null = null;
+    let dragY = 0;
+    let wheel = 0;
     renderer.domElement.addEventListener("pointerdown", (e) => {
       down = { x: e.clientX, y: e.clientY };
+      dragY = e.clientY;
+      this.contentEl.focus();
     });
     renderer.domElement.addEventListener("pointermove", (e) => {
-      const album = pick(e);
+      if (room.browsing) {
+        if (!down) return;
+        while (Math.abs(e.clientY - dragY) >= FLIP_DRAG_PX) {
+          const dir = Math.sign(e.clientY - dragY);
+          flip(dir);
+          dragY += dir * FLIP_DRAG_PX;
+        }
+        return;
+      }
+      const album = pick(e)?.album;
       tooltip.toggleClass("is-hidden", !album);
       renderer.domElement.style.cursor = album ? "pointer" : "";
       if (!album) return;
@@ -103,12 +160,31 @@ export class RecordRoomView extends ItemView {
       tooltip.setText(describe(album));
       tooltip.style.transform = `translate(${e.clientX - rect.left + 14}px, ${e.clientY - rect.top + 14}px)`;
     });
+    renderer.domElement.addEventListener(
+      "wheel",
+      (e) => {
+        if (!room.browsing) return;
+        e.preventDefault();
+        wheel += e.deltaY;
+        while (Math.abs(wheel) >= FLIP_WHEEL) {
+          flip(Math.sign(wheel));
+          wheel -= Math.sign(wheel) * FLIP_WHEEL;
+        }
+      },
+      { passive: false },
+    );
     renderer.domElement.addEventListener("pointerup", (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD_PX) return;
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD_PX) {
+        down = null;
+        return;
+      }
       down = null;
-      const album = pick(e);
-      const file = album && vault.getFileByPath(album.id);
-      if (file) openInTab(this.app, file, e.metaKey || e.ctrlKey || e.button === 1);
+      const hit = pick(e);
+      const b = room.browsing;
+      const newTab = e.metaKey || e.ctrlKey || e.button === 1;
+      if (!hit) return leave();
+      if (newTab || (b && b.bin === hit.bin && b.cursor === hit.depth)) return open(hit.album.id, newTab);
+      enter(hit.bin, hit.depth);
     });
 
     this.resize = () => {
@@ -119,7 +195,24 @@ export class RecordRoomView extends ItemView {
       camera.updateProjectionMatrix();
     };
     this.resize();
+    this.contentEl.focus();
+    let last = performance.now();
     renderer.setAnimationLoop(() => {
+      const now = performance.now();
+      const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
+      last = now;
+      room.update(dt);
+      if (flight) {
+        const k = 1 - Math.exp(-FLY_EASE * dt);
+        camera.position.lerp(flight.eye, k);
+        controls.target.lerp(flight.look, k);
+        if (!room.browsing && camera.position.distanceTo(flight.eye) < ARRIVED_M) {
+          camera.position.copy(flight.eye);
+          controls.target.copy(flight.look);
+          flight = null;
+          controls.enabled = true;
+        }
+      } else walk.step();
       controls.update();
       renderer.render(scene, camera);
     });

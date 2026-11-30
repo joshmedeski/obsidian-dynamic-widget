@@ -2041,6 +2041,10 @@ body.area-galaxy-active .app-container {
   color: #6b7080;
 }
 
+.record-room-view:focus {
+  outline: none;
+}
+
 .record-room-view {
   position: relative;
   padding: 0;

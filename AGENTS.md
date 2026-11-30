@@ -418,7 +418,9 @@ wall and one facing you, each `BINS_PER_CABINET` bins wide at sitting height
 (`BIN_BASE`). You start seated in the middle of the U (`EYE`), facing the front wall and
 looking slightly down (`LOOK`); on desktop,
 dragging spins you in place (OrbitControls around a target 1 cm ahead, no
-zoom). The bins read as one sweep: A starts at the back left, runs toward the
+zoom), and WASD or the arrow keys walk you around (`walker` in the scene,
+shared by the view and the non-XR web page; `WALK_SPEED`, kept inside
+`WALK_BOUNDS`). The bins read as one sweep: A starts at the back left, runs toward the
 front, across the front cabinet and back down the right side.
 
 Two ledge shelves (`SHELF_TOPS`, `shelves`) run along each wall that has
@@ -443,7 +445,21 @@ light oak and the ledges walnut, both from one `oakGrain` canvas (walnut is a
 `WALNUT_TINT` multiply); the floor is a black-and-white checker
 (`checker`, `TILE_M`) with a grout-only bump map, and dark baseboards run
 along every wall. `metricUVs` maps box UVs in metres so grain and tiles keep
-their scale on every face, offset at random per box so panels don't repeat. Lighting is moody on purpose: a dim
+their scale on every face, offset at random per box so panels don't repeat. The
+two front corners hold decor from `src/record-room-decor.ts`: a seeded snake
+plant in a terracotta pot on a splayed-leg stand (left, `STAND`) and a sunburst acoustic guitar on a wall
+hanger (right, `GUITAR_Y`), plain geometry with canvas textures, no lights;
+a seeded fiddle-leaf fig in a charcoal pot (`fig`) fills the back corner
+diagonally opposite the snake plant. The
+back wall has an oak console (`CONSOLE`) with a turntable whose label is the
+newest purchase's cover, flanked on the console by a Himalayan salt lamp
+(emissive, with an additive glow on the wall, no light), a coffee mug and a
+small succulent, between two tower speakers; the wall above is left
+empty on purpose, reserved for a screen. Cabinets that sit end to end on one
+wall are built as one run (`runs`): one carcass, top and lip, dividers every
+`BIN_PITCH`, sconces spaced evenly along it. `SHELF_PAD` is folded into
+`BIN_PITCH`, and display records use the same pitch, so bins and shelf
+records stay evenly spaced across the joins (checked by `npm test`). Lighting is moody on purpose: a dim
 hemisphere (`AMBIENT`) and two wall sconces per cabinet (`SCONCES_PER_CABINET`), a black backplate
 with a copper L-arm holding a black cone shade `SCONCE_REACH` off the wall,
 lit inside, and a single warm `SpotLight`
@@ -464,12 +480,36 @@ mtime, so an edited cover gets a new file. `main.ts` warms it
 files no vinyl album uses; anything missed is built on first request. The
 headset's `records/cover` route serves the cached JPEG, not the original., read with `vault.readBinary`
 so WebGL never sees a cross-origin `app://` URL, or a generated title/artist
-sleeve without one. The bins are sorted by the first entry in `artists:` as written
-(first name first, title when there's no artist) and filled in reading order,
-each bin front to back. A bin's tab shows
-the letter of its first record, or a range (`A–C`) when it spans letters
-(`binLabels`). Slots, sorting and labels live in `src/record-room.ts` (no
-`obsidian` import, checked by `npm test`). There's no button bar for now. Click a record to open its note (⌘-click in the background).
+sleeve without one. The bins are in shelf order (`shelfOrder`): A–Z by the first entry in
+`artists:` as written (first name first, title when there's no artist,
+leading digits and punctuation skipped, so there's no `#` bin; each artist's
+records run by `released:` date, earliest first, undated last, then by title), then albums
+whose `genres:` include Soundtrack, by title, then Christmas, by artist.
+Christmas wins over Soundtrack (`sectionOf`, `SECTIONS`); other genres are
+kept for later and don't affect order yet and filled in reading order,
+each bin front to back. A divider tab stands just in front of the first
+record of every letter and section (`dividers`), wherever that falls in a
+bin: one letter, or the section name on a wider tab (`TAB_WORD_W`), its text
+centred in the part that sticks up above the records (`TAB_PROTRUDE`). Tabs
+step across `TAB_LANES` positions so neighbours don't hide each other. Slots, sorting and labels live in `src/record-room.ts` (no
+`obsidian` import, checked by `npm test`). There's no button bar for now. Clicking a binned record
+browses its bin (`browse`/`step`/`viewpoint`/`update` in the scene): the
+records in front of it lean forward (`FLIP_LEAN`), it lifts out of the
+stack (`LIFT`), drawn over everything (no depth test, `renderOrder` 1) and the camera flies to face it (`VIEW_DISTANCE`), with a
+short white label above it (title, then artist · `released:` year), drawn
+over everything, in both shells. K/J, ↓/↑, the wheel or a vertical
+drag flip through the bin, and past either end into the neighbouring bin, so
+one run covers every record; clicking the lifted record or Enter opens it,
+Esc or clicking empty space flies back. Shelf records are duplicates of binned
+ones: `pick` reports the binned copy's bin and depth, so clicking one browses
+to it. ⌘-click opens any record in the background. In the headset (`records-web.ts`) there's no camera flight:
+pinching a binned record opens its bin and the record floats to a fixed point
+`HOLD_DISTANCE_M` toward the bin from your head, `HOLD_DROP_M` below it,
+facing you (`hold` in the scene), so it really is in front of everything. While
+a bin is open a one-hand pinch-drag flips instead of turning: one record per
+`FLIP_M` of vertical hand travel, down goes deeper. Pinching another record in
+any bin jumps to it, pinching the held one opens the note, pinching empty space
+puts it back. Outside VR the page browses the same way, without the flight.
 
 The room is split like the galaxy, so both surfaces share one scene:
 
@@ -491,8 +531,7 @@ on a miss). `records/data` needs the API key; the page,
 runs on import: never import it from plugin code.
 
 In the headset the room is life-size (`local-floor`): entering VR stands you
-at `EYE` facing the wall. Pinching a record shows a title card, pinching it
-again opens the note on the Mac, pinching empty space clears it, and a
+at `EYE` facing the wall. Pinching a record browses its bin (see below), and a
 one-hand pinch-drag turns the room around your head, so you look around
 without moving (`TURN_GAIN`), and a two-hand pinch-drag walks you around it
 (`WALK_GAIN`). There's no dock for now. Outside VR the page orbits like the

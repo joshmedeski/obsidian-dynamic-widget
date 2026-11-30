@@ -6,16 +6,17 @@ export const LIP_HEIGHT = 0.14;
 export const BIN_BASE = 0.55;
 export const BIN_TILT = 0.35;
 export const BINS_PER_CABINET = 5;
-export const BIN_PITCH = SLEEVE + 0.03;
 export const SHELF_PAD = 0.1;
-export const CABINET_LENGTH = BINS_PER_CABINET * BIN_PITCH + SHELF_PAD;
+export const BIN_PITCH = SLEEVE + 0.03 + SHELF_PAD / BINS_PER_CABINET;
+export const CABINET_LENGTH = BINS_PER_CABINET * BIN_PITCH;
 export const SHELF_LEAN = 0.17;
 export const SHELF_DEPTH = 0.08;
 export const SHELF_THICKNESS = 0.025;
 export const SHELF_LIP = 0.02;
 export const DISPLAY_GAP = 0.06;
 export const SHELF_TOPS = [1.14 + SLEEVE * Math.cos(SHELF_LEAN) + SHELF_THICKNESS + DISPLAY_GAP, 1.14];
-export const DISPLAY_COLUMNS = Math.floor((CABINET_LENGTH + DISPLAY_GAP) / (SLEEVE + DISPLAY_GAP));
+export const DISPLAY_COLUMNS = BINS_PER_CABINET;
+export const DISPLAY_SIDE_GAP = BIN_PITCH - SLEEVE;
 export const DISPLAYS_PER_CABINET = SHELF_TOPS.length * DISPLAY_COLUMNS;
 export const RECENT_DAYS = 60;
 const SIDE_GAP = 0.1;
@@ -25,6 +26,13 @@ export const ROOM_DEPTH = BIN_DEPTH + 2 * CABINET_LENGTH + BEHIND;
 export const ROOM_HEIGHT = 2.6;
 export const WALL_Z = -ROOM_DEPTH / 2;
 export const FRONT_EDGE = WALL_Z + BIN_DEPTH;
+const WALK_MARGIN = 0.15;
+const STEREO_ROOM = 0.7;
+export const WALK_BOUNDS = {
+  x: ROOM_WIDTH / 2 - BIN_DEPTH - WALK_MARGIN,
+  zMin: FRONT_EDGE + WALK_MARGIN,
+  zMax: ROOM_DEPTH / 2 - STEREO_ROOM,
+};
 const STACK_ROOM = BIN_DEPTH - 0.06 - SLEEVE * Math.sin(BIN_TILT);
 
 export interface Cabinet {
@@ -75,15 +83,36 @@ export interface WallLayout {
 
 const row = (count: number, pitch: number, i: number) => (i - (count - 1) / 2) * pitch;
 
-const DISPLAY_SPAN = DISPLAY_COLUMNS * (SLEEVE + DISPLAY_GAP) - DISPLAY_GAP;
+const DISPLAY_SPAN = DISPLAY_COLUMNS * BIN_PITCH - DISPLAY_SIDE_GAP;
+
+const alongWall = (origin: Cabinet, c: Cabinet) => (c.x - origin.x) * Math.cos(origin.yaw) - (c.z - origin.z) * Math.sin(origin.yaw);
+
+export function runs(cabinets: Cabinet[], width: number): Shelf[] {
+  const walls = new Map<number, Cabinet[]>();
+  for (const c of cabinets) walls.set(c.yaw, [...(walls.get(c.yaw) ?? []), c]);
+  return [...walls.values()].flatMap((group) => {
+    const [origin] = group;
+    const along = group.map((c) => alongWall(origin, c)).sort((a, b) => a - b);
+    const segments: number[][] = [];
+    for (const a of along) {
+      const last = segments[segments.length - 1];
+      if (last && Math.abs(a - last[last.length - 1] - width) < 1e-6) last.push(a);
+      else segments.push([a]);
+    }
+    return segments.map((seg) => {
+      const center = toWorld(origin, (seg[0] + seg[seg.length - 1]) / 2, 0, 0);
+      return { name: `${seg.length} on ${origin.yaw}`, x: center.x, z: center.z, yaw: origin.yaw, length: seg.length * width };
+    });
+  });
+}
 
 export function shelves(cabinets: Cabinet[]): Shelf[] {
   const walls = new Map<number, Cabinet[]>();
   for (const c of cabinets) walls.set(c.yaw, [...(walls.get(c.yaw) ?? []), c]);
   return [...walls.values()].map((group) => {
     const [origin] = group;
-    const along = group.map((c) => (c.x - origin.x) * Math.cos(origin.yaw) - (c.z - origin.z) * Math.sin(origin.yaw));
-    const reach = DISPLAY_SPAN / 2 + DISPLAY_GAP;
+    const along = group.map((c) => alongWall(origin, c));
+    const reach = DISPLAY_SPAN / 2 + DISPLAY_SIDE_GAP;
     const [from, to] = [Math.min(...along) - reach, Math.max(...along) + reach];
     const center = toWorld(origin, (from + to) / 2, 0, 0);
     return { name: group.map((c) => c.name).join(" + "), x: center.x, z: center.z, yaw: origin.yaw, length: to - from };
@@ -96,7 +125,7 @@ export function displaySlots(cabinet: Cabinet): Slot[] {
     for (const top of SHELF_TOPS) {
       const p = toWorld(
         cabinet,
-        row(DISPLAY_COLUMNS, SLEEVE + DISPLAY_GAP, c),
+        row(DISPLAY_COLUMNS, BIN_PITCH, c),
         top + (SLEEVE / 2) * Math.cos(SHELF_LEAN),
         SHELF_DEPTH - SHELF_LIP - 0.005 - (SLEEVE / 2) * Math.sin(SHELF_LEAN),
       );
@@ -116,7 +145,7 @@ export function wallLayout(binned: number): WallLayout {
   const keep = new Set(CABINET_PRIORITY.slice(0, used));
   const cabinets = CABINETS.filter((c) => keep.has(c.name));
   const bins = used * binsPerCabinet;
-  const width = binsPerCabinet * BIN_PITCH + SHELF_PAD;
+  const width = binsPerCabinet * BIN_PITCH;
 
 
   let bin = 0;
@@ -142,27 +171,42 @@ export function wallLayout(binned: number): WallLayout {
 export interface RecordInfo {
   title: string;
   artist: string;
+  genres?: string[];
+  released?: number;
 }
 
-export function sortByArtist<T extends RecordInfo>(records: T[]): T[] {
+export const SECTIONS = ["Soundtrack", "Christmas"];
+
+export function sectionOf(record: RecordInfo): number {
+  const genres = new Set((record.genres ?? []).map((g) => g.toLowerCase()));
+  for (let i = SECTIONS.length - 1; i >= 0; i--) if (genres.has(SECTIONS[i].toLowerCase())) return i + 1;
+  return 0;
+}
+
+const filedUnder = (record: RecordInfo) =>
+  (sectionOf(record) === 1 ? record.title : record.artist || record.title).replace(/^[^\p{L}]+/u, "");
+
+export function shelfOrder<T extends RecordInfo>(records: T[]): T[] {
   return [...records].sort(
-    (a, b) => (a.artist || a.title).localeCompare(b.artist || b.title) || a.title.localeCompare(b.title),
+    (a, b) =>
+      sectionOf(a) - sectionOf(b) ||
+      filedUnder(a).localeCompare(filedUnder(b)) ||
+      (a.released || Number.POSITIVE_INFINITY) - (b.released || Number.POSITIVE_INFINITY) ||
+      a.title.localeCompare(b.title),
   );
 }
 
 export function letterOf(record: RecordInfo): string {
-  const first = (record.artist || record.title).trim().charAt(0).toUpperCase();
-  return /\p{L}/u.test(first) ? first : "#";
+  const section = sectionOf(record);
+  if (section) return SECTIONS[section - 1];
+  return filedUnder(record).charAt(0).toUpperCase() || "A";
 }
 
-export function binLabels(slots: Slot[], records: RecordInfo[]): string[] {
-  const span: [string, string][] = [];
-  slots.forEach((slot, i) => {
-    if (slot.kind !== "bin" || !records[i]) return;
-    const letter = letterOf(records[i]);
-    span[slot.bin] = [span[slot.bin]?.[0] ?? letter, letter];
+export function dividers(records: RecordInfo[]): { index: number; label: string }[] {
+  return records.flatMap((record, index) => {
+    const label = letterOf(record);
+    return index && letterOf(records[index - 1]) === label ? [] : [{ index, label }];
   });
-  return Array.from(span, (s) => (!s ? "" : s[0] === s[1] ? s[0] : `${s[0]}–${s[1]}`));
 }
 
 export interface Curated extends RecordInfo {
@@ -187,5 +231,5 @@ export function curate<T extends Curated>(records: T[], n: number, now: number):
       (isRecent(a) ? b.pick.purchased - a.pick.purchased : b.count - a.count) ||
       b.pick.purchased - a.pick.purchased,
   );
-  return sortByArtist(picks.slice(0, n).map((p) => p.pick));
+  return shelfOrder(picks.slice(0, n).map((p) => p.pick));
 }

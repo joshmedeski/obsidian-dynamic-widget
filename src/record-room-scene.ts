@@ -4,10 +4,12 @@ import {
   CircleGeometry,
   CylinderGeometry,
   DoubleSide,
+  Euler,
   Group,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
   MeshStandardMaterial,
   PlaneGeometry,
   type Raycaster,
@@ -15,6 +17,8 @@ import {
   SRGBColorSpace,
   SpotLight,
   type Texture,
+  Vector3,
+  type Camera,
 } from "three";
 import {
   BIN_BASE,
@@ -35,14 +39,18 @@ import {
   ROOM_WIDTH,
   type RecordInfo,
   SLEEVE,
+  type Slot,
   WALL_Z,
-  binLabels,
-  sortByArtist,
+  WALK_BOUNDS,
+  dividers,
+  shelfOrder,
   curate,
   displaySlots,
+  runs,
   shelves,
   wallLayout,
 } from "./record-room";
+import { GUITAR_HANG_DEPTH, SPEAKER, TURNTABLE, fig, guitar, mug, plant, saltLamp, speaker, succulent, turntable } from "./record-room-decor";
 
 export interface RoomAlbum extends RecordInfo {
   id: string;
@@ -56,14 +64,85 @@ export interface RecordRoomData {
 }
 
 export const BACKGROUND = "#1a1a1f";
+const WALK_SPEED = 1.4;
+const MAX_STEP_S = 0.1;
+const WALK_KEYS: Record<string, [number, number]> = {
+  KeyW: [1, 0],
+  ArrowUp: [1, 0],
+  KeyS: [-1, 0],
+  ArrowDown: [-1, 0],
+  KeyA: [0, -1],
+  ArrowLeft: [0, -1],
+  KeyD: [0, 1],
+  ArrowRight: [0, 1],
+};
+
+export function walker(camera: Camera, target: Vector3) {
+  const held = new Set<string>();
+  const forward = new Vector3();
+  const right = new Vector3();
+  const move = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  let last = performance.now();
+  return {
+    keydown(e: KeyboardEvent): void {
+      if (e.metaKey || e.ctrlKey || e.altKey || !(e.code in WALK_KEYS)) return;
+      e.preventDefault();
+      held.add(e.code);
+    },
+    keyup(e: KeyboardEvent): void {
+      held.delete(e.code);
+    },
+    release(): void {
+      held.clear();
+    },
+    step(): void {
+      const now = performance.now();
+      const dt = Math.min(MAX_STEP_S, (now - last) / 1000);
+      last = now;
+      if (!held.size) return;
+      let [ahead, side] = [0, 0];
+      for (const code of held) {
+        ahead += WALK_KEYS[code][0];
+        side += WALK_KEYS[code][1];
+      }
+      forward.copy(target).sub(camera.position).setY(0).normalize();
+      right.crossVectors(forward, up);
+      move.copy(forward).multiplyScalar(ahead).addScaledVector(right, side);
+      if (!move.lengthSq()) return;
+      move.normalize().multiplyScalar(WALK_SPEED * dt);
+      const before = camera.position.clone();
+      camera.position.add(move);
+      camera.position.x = Math.max(-WALK_BOUNDS.x, Math.min(WALK_BOUNDS.x, camera.position.x));
+      camera.position.z = Math.max(WALK_BOUNDS.zMin, Math.min(WALK_BOUNDS.zMax, camera.position.z));
+      target.add(camera.position.clone().sub(before));
+    },
+  };
+}
+
 export const EYE = { x: 0, y: 1.2, z: FRONT_EDGE + CABINET_LENGTH };
 export const LOOK = { x: 0, y: EYE.y - 0.0015, z: EYE.z - 0.01 };
 export const CAMERA_FAR = ROOM_DEPTH * 3;
 export const COVER_PX = 256;
 const COVER_CONCURRENCY = 6;
+const FLIP_LEAN = 0.7;
+const LIFT = SLEEVE * 0.8;
+const VIEW_DISTANCE = 0.62;
+const FLIP_EASE = 14;
 const TAB_W = 0.09;
+const TAB_WORD_W = 0.17;
 const TAB_H = 0.07;
+const TAB_PX_PER_M = 2134;
+const TAB_PAD_PX = 16;
 const TAB_PROTRUDE = 0.05;
+const TAB_LANES = 3;
+const TAB_INSET = 0.02;
+const TAB_FRONT = 0.003;
+const LABEL_H = 0.055;
+const LABEL_MAX_W = SLEEVE * 1.2;
+const LABEL_PX_PER_M = 2400;
+const LABEL_GAP = 0.012;
+const LABEL_PAD_PX = 18;
 const OAK_LIGHT = [214, 182, 138];
 const OAK_DARK = [168, 128, 82];
 const GRAIN_PX = { u: 1024, v: 256 };
@@ -88,6 +167,12 @@ const FLOOR_ANISOTROPY = 8;
 const BASEBOARD_H = 0.09;
 const BASEBOARD_D = 0.015;
 const BASEBOARD_COLOR = "#2b2622";
+const GUITAR_Y = 0.9;
+const BACK_CORNER_DEPTH = 0.5;
+const CONSOLE = { w: 1.3, h: 0.55, d: 0.42 };
+const SPEAKER_GAP = 0.08;
+const CONSOLE_PROP_X = TURNTABLE.w / 2 + 0.2;
+const BACK_CLEARANCE = 0.03;
 const AMBIENT = 0.55;
 const DRYWALL_PX = 128;
 const DRYWALL_TILE_M = 0.5;
@@ -361,6 +446,14 @@ export function createRecordRoom(
   surface(0.02, ROOM_HEIGHT, ROOM_DEPTH, -halfW - 0.01, ROOM_HEIGHT / 2, 0, "#e6e1d6", ROOM_DEPTH, ROOM_HEIGHT);
   surface(0.02, ROOM_HEIGHT, ROOM_DEPTH, halfW + 0.01, ROOM_HEIGHT / 2, 0, "#e6e1d6", ROOM_DEPTH, ROOM_HEIGHT);
 
+  const cornerX = ROOM_WIDTH / 2 - (ROOM_WIDTH / 2 - CABINET_LENGTH / 2) / 2;
+  const potted = plant(disposables);
+  potted.position.set(-cornerX, 0, WALL_Z + BIN_DEPTH / 2);
+  const hung = guitar(disposables);
+  hung.position.set(cornerX, GUITAR_Y, WALL_Z + GUITAR_HANG_DEPTH);
+  const tree = fig(disposables);
+  tree.position.set(cornerX, 0, ROOM_DEPTH / 2 - BACK_CORNER_DEPTH / 2);
+  root.add(potted, hung, tree);
   const [boardY, boardIn] = [BASEBOARD_H / 2, BASEBOARD_D / 2];
   box(ROOM_WIDTH, BASEBOARD_H, BASEBOARD_D, 0, boardY, WALL_Z + boardIn, baseboard, root, disposables);
   box(ROOM_WIDTH, BASEBOARD_H, BASEBOARD_D, 0, boardY, halfD - boardIn, baseboard, root, disposables);
@@ -442,24 +535,66 @@ export function createRecordRoom(
     return texture;
   };
 
-  const albums = sortByArtist(data.albums);
+  const albums = shelfOrder(data.albums);
+  const backZ = ROOM_DEPTH / 2;
+  const stereo = new Group();
+  stereo.position.set(0, 0, backZ);
+  stereo.rotation.y = Math.PI;
+  const consoleZ = CONSOLE.d / 2 + BACK_CLEARANCE;
+  const consoleBody = CONSOLE.h - TOE_KICK - TOP_THICKNESS;
+  box(CONSOLE.w, TOE_KICK, CONSOLE.d - TOE_RECESS, 0, TOE_KICK / 2, consoleZ - TOE_RECESS / 2, toeKick, stereo, disposables);
+  box(CONSOLE.w, consoleBody, CONSOLE.d, 0, TOE_KICK + consoleBody / 2, consoleZ, oak, stereo, disposables);
+  box(CONSOLE.w + 2 * TOP_OVERHANG, TOP_THICKNESS, CONSOLE.d + TOP_OVERHANG, 0, CONSOLE.h - TOP_THICKNESS / 2, consoleZ + TOP_OVERHANG / 2, oak, stereo, disposables);
+  const newest = data.albums.reduce<RoomAlbum | null>((a, b) => (!a || b.purchased > a.purchased ? b : a), null);
+  const deck = turntable(disposables, newest ? coverFor(newest) : null);
+  deck.position.set(0, CONSOLE.h, consoleZ);
+  stereo.add(deck);
+  const lamp = saltLamp(disposables);
+  lamp.position.set(-CONSOLE_PROP_X, CONSOLE.h, consoleZ);
+  lamp.getObjectByName("wall-glow")?.position.setZ(0.005 - consoleZ);
+  const cup = mug(disposables);
+  cup.position.set(CONSOLE_PROP_X - 0.06, CONSOLE.h, consoleZ + 0.08);
+  cup.rotation.y = -2.2;
+  const pot = succulent(disposables);
+  pot.position.set(CONSOLE_PROP_X + 0.07, CONSOLE.h, consoleZ - 0.07);
+  stereo.add(lamp, cup, pot);
+  for (const side of [-1, 1]) {
+    const tower = speaker(disposables);
+    tower.position.set(side * (CONSOLE.w / 2 + SPEAKER_GAP + SPEAKER.w / 2), 0, SPEAKER.d / 2 + BACK_CLEARANCE);
+    stereo.add(tower);
+  }
+  root.add(stereo);
   const wall = new Group();
   const wallDisposables: Disposable[] = [];
   let records: RecordMesh[] = [];
   let shown: RoomAlbum[] = [];
+  let placed: Slot[] = [];
+  let bins: number[][] = [];
+  let lean: number[] = [];
+  let lift: number[] = [];
+  let browsing: { bin: number; cursor: number } | null = null;
+  let hold: number[] = [];
+  let held: { point: Vector3; eye: Vector3 } | null = null;
 
-  const tab = (label: string) => {
-    const { ctx, texture } = canvasTexture(192, 150);
+  const tab = (label: string, width: number) => {
+    const [w, h] = [Math.round(width * TAB_PX_PER_M), Math.round(TAB_H * TAB_PX_PER_M)];
+    const visible = Math.round(TAB_PROTRUDE * TAB_PX_PER_M);
+    const { ctx, texture } = canvasTexture(w, h);
     ctx.fillStyle = "#f4f2ec";
-    ctx.fillRect(0, 0, 192, 150);
+    ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = "#1d1d22";
-    ctx.font = "800 64px system-ui, sans-serif";
+    const max = visible * 0.8;
+    ctx.font = `800 ${max}px system-ui, sans-serif`;
+    const size = Math.min(max, (max * (w - 2 * TAB_PAD_PX)) / Math.max(1, ctx.measureText(label).width));
+    ctx.font = `800 ${size}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, 96, 80);
+    ctx.fillText(label, w / 2, visible / 2);
     const m = new MeshStandardMaterial({ map: texture, roughness: 0.9 });
     wallDisposables.push(m, texture);
-    return new Mesh(tabGeometry, m);
+    const mesh = new Mesh(tabGeometry, m);
+    mesh.scale.x = width / TAB_W;
+    return mesh;
   };
 
   const arrange = () => {
@@ -486,29 +621,32 @@ export function createRecordRoom(
       }
       wall.add(ledge);
     }
-    for (const cabinet of cabinets) {
+    for (const run of runs(cabinets, width)) {
       const body = new Group();
-      body.position.set(cabinet.x, 0, cabinet.z);
-      body.rotation.y = cabinet.yaw;
+      body.position.set(run.x, 0, run.z);
+      body.rotation.y = run.yaw;
+      const length = run.length;
       const part = (w: number, h: number, d: number, x: number, y: number, z: number, material = oak) =>
         box(w, h, d, x, y, z, material, body, wallDisposables);
       const carcass = BIN_BASE - TOE_KICK - TOP_THICKNESS;
-      part(width, TOE_KICK, BIN_DEPTH - TOE_RECESS, 0, TOE_KICK / 2, (BIN_DEPTH - TOE_RECESS) / 2, toeKick);
-      part(width, carcass, BIN_DEPTH, 0, TOE_KICK + carcass / 2, BIN_DEPTH / 2);
-      part(width + 2 * TOP_OVERHANG, TOP_THICKNESS, BIN_DEPTH + TOP_OVERHANG, 0, BIN_BASE - TOP_THICKNESS / 2, (BIN_DEPTH + TOP_OVERHANG) / 2);
-      part(width, LIP_HEIGHT, 0.04, 0, BIN_BASE + LIP_HEIGHT / 2, BIN_DEPTH - 0.02);
-      for (let c = 0; c <= binsPerCabinet; c++) {
+      part(length, TOE_KICK, BIN_DEPTH - TOE_RECESS, 0, TOE_KICK / 2, (BIN_DEPTH - TOE_RECESS) / 2, toeKick);
+      part(length, carcass, BIN_DEPTH, 0, TOE_KICK + carcass / 2, BIN_DEPTH / 2);
+      part(length + 2 * TOP_OVERHANG, TOP_THICKNESS, BIN_DEPTH + TOP_OVERHANG, 0, BIN_BASE - TOP_THICKNESS / 2, (BIN_DEPTH + TOP_OVERHANG) / 2);
+      part(length, LIP_HEIGHT, 0.04, 0, BIN_BASE + LIP_HEIGHT / 2, BIN_DEPTH - 0.02);
+      const bins = Math.round(length / BIN_PITCH);
+      for (let c = 0; c <= bins; c++) {
         part(
           0.02,
           LIP_HEIGHT + DIVIDER_PROUD,
           BIN_DEPTH + DIVIDER_PROUD,
-          (c - binsPerCabinet / 2) * BIN_PITCH,
+          (c - bins / 2) * BIN_PITCH,
           BIN_BASE + (LIP_HEIGHT + DIVIDER_PROUD) / 2,
           (BIN_DEPTH + DIVIDER_PROUD) / 2,
         );
       }
-      for (let i = 0; i < SCONCES_PER_CABINET; i++) {
-        wallDisposables.push(sconce(body, ((i + 0.5) / SCONCES_PER_CABINET - 0.5) * width));
+      const sconces = Math.round((length / width) * SCONCES_PER_CABINET);
+      for (let i = 0; i < sconces; i++) {
+        wallDisposables.push(sconce(body, ((i + 0.5) / sconces - 0.5) * length));
       }
       wall.add(body);
     }
@@ -523,29 +661,161 @@ export function createRecordRoom(
       return mesh;
     });
 
-    const labels = binLabels(slots, shown);
-    for (const slot of slots) {
-      if (slot.kind !== "bin" || slot.depth !== 0) continue;
-      const mesh = tab(labels[slot.bin]);
+    placed = slots;
+    lean = slots.map((s) => s.tilt);
+    lift = slots.map(() => 0);
+    hold = slots.map(() => 0);
+    bins = [];
+    slots.forEach((s, i) => {
+      if (s.kind === "bin") (bins[s.bin] ??= [])[s.depth] = i;
+    });
+
+    dividers(binned).forEach(({ index, label }, n) => {
+      const slot = slots[index];
+      const width = label.length > 1 ? TAB_WORD_W : TAB_W;
+      const room = SLEEVE - width - 2 * TAB_INSET;
+      const mesh = tab(label, width);
       mesh.rotation.set(-slot.tilt, slot.yaw, 0, "YXZ");
       mesh.position.set(slot.x, slot.y, slot.z);
-      mesh.translateX(-SLEEVE / 2 + TAB_W / 2 + 0.02);
+      mesh.translateX(-SLEEVE / 2 + TAB_INSET + width / 2 + (room * (n % TAB_LANES)) / (TAB_LANES - 1));
       mesh.translateY(SLEEVE / 2 + TAB_PROTRUDE - TAB_H / 2);
-      mesh.translateZ(-0.008);
+      mesh.translateZ(TAB_FRONT);
       wall.add(mesh);
-    }
+    });
     root.add(wall);
   };
   arrange();
 
+  const up = new Vector3();
+  const pose = (i: number, tilt: number, raise: number, mesh: { position: Vector3; rotation: Euler }) => {
+    const s = placed[i];
+    up.set(0, 1, 0).applyEuler(new Euler(-s.tilt, s.yaw, 0, "YXZ"));
+    mesh.position.set(s.x, s.y, s.z).addScaledVector(up, -SLEEVE / 2);
+    mesh.rotation.set(-tilt, s.yaw, 0, "YXZ");
+    up.set(0, 1, 0).applyEuler(mesh.rotation);
+    mesh.position.addScaledVector(up, SLEEVE / 2 + raise);
+  };
+  const target = (i: number): [number, number] => {
+    const s = placed[i];
+    if (!browsing || s.kind !== "bin" || s.bin !== browsing.bin) return [s.tilt, 0];
+    if (s.depth < browsing.cursor) return [-FLIP_LEAN, 0];
+    return [s.tilt, s.depth === browsing.cursor ? LIFT : 0];
+  };
+
+  const facing = new Object3D();
+  const present = (i: number, h: number) => {
+    if (!held) return;
+    const mesh = records[i];
+    facing.position.copy(held.point);
+    facing.lookAt(held.eye);
+    mesh.position.lerp(held.point, h);
+    mesh.quaternion.slerp(facing.quaternion, h);
+  };
+  let label: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null;
+  const dropLabel = () => {
+    if (!label) return;
+    label.removeFromParent();
+    label.geometry.dispose();
+    label.material.map?.dispose();
+    label.material.dispose();
+    label = null;
+  };
+  const labelFor = (album: RoomAlbum) => {
+    const year = album.released ? String(new Date(album.released).getUTCFullYear()) : "";
+    const lines = [
+      { text: album.title, font: "700 46px system-ui, sans-serif" },
+      { text: [album.artist, year].filter(Boolean).join(" · "), font: "400 36px system-ui, sans-serif" },
+    ].filter((l) => l.text);
+    const h = Math.round(LABEL_H * LABEL_PX_PER_M);
+    const probe = canvasTexture(1, 1).ctx;
+    const widest = Math.max(...lines.map((l) => ((probe.font = l.font), probe.measureText(l.text).width)));
+    const w = Math.min(Math.round(LABEL_MAX_W * LABEL_PX_PER_M), Math.ceil(widest + 2 * LABEL_PAD_PX));
+    const { ctx, texture } = canvasTexture(w, h);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, 14);
+    ctx.fill();
+    ctx.fillStyle = "#1d1d22";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    lines.forEach((l, i) => {
+      ctx.font = l.font;
+      ctx.fillText(l.text, w / 2, (h * (i + 0.5)) / lines.length, w - 2 * LABEL_PAD_PX);
+    });
+    const material = new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
+    const mesh = new Mesh(new PlaneGeometry(w / LABEL_PX_PER_M, LABEL_H), material);
+    mesh.position.set(0, SLEEVE / 2 + LABEL_GAP + LABEL_H / 2, 0.001);
+    mesh.renderOrder = 2;
+    return mesh;
+  };
+  const browse = (bin: number | null, cursor = 0): void => {
+    const before = browsing && bins[browsing.bin][browsing.cursor];
+    browsing = bin === null || !bins[bin] ? null : { bin, cursor: Math.max(0, Math.min(bins[bin].length - 1, cursor)) };
+    const now = browsing && bins[browsing.bin][browsing.cursor];
+    if (now === before && label) return;
+    dropLabel();
+    if (now === null) return;
+    label = labelFor(shown[now]);
+    records[now].add(label);
+  };
+
   return {
     root,
-    pick(raycaster: Raycaster): { album: RoomAlbum; mesh: RecordMesh } | null {
+    pick(raycaster: Raycaster): { album: RoomAlbum; mesh: RecordMesh; bin: number; depth: number } | null {
       const mesh = raycaster.intersectObjects(records, false)[0]?.object as RecordMesh | undefined;
-      const album = mesh ? shown[records.indexOf(mesh)] : undefined;
-      return mesh && album ? { album, mesh } : null;
+      const i = mesh ? records.indexOf(mesh) : -1;
+      const album = shown[i];
+      if (!mesh || !album) return null;
+      const copy = placed[i].kind === "bin" ? i : shown.findIndex((a, j) => a === album && placed[j].kind === "bin");
+      const slot = placed[copy] ?? placed[i];
+      return { album, mesh, bin: slot.bin, depth: slot.depth };
+    },
+    browse,
+    step(delta: number): void {
+      if (!browsing) return;
+      let { bin, cursor } = browsing;
+      for (let n = Math.abs(delta); n > 0; n--) {
+        cursor += Math.sign(delta);
+        if (cursor >= bins[bin].length) [bin, cursor] = bin + 1 < bins.length ? [bin + 1, 0] : [bin, cursor - 1];
+        else if (cursor < 0) [bin, cursor] = bin > 0 ? [bin - 1, bins[bin - 1].length - 1] : [bin, 0];
+      }
+      browse(bin, cursor);
+    },
+    get browsing(): { bin: number; cursor: number; size: number; album: RoomAlbum; mesh: RecordMesh } | null {
+      if (!browsing) return null;
+      const list = bins[browsing.bin];
+      return { ...browsing, size: list.length, album: shown[list[browsing.cursor]], mesh: records[list[browsing.cursor]] };
+    },
+    viewpoint(): { eye: Vector3; look: Vector3 } | null {
+      if (!browsing) return null;
+      const i = bins[browsing.bin][browsing.cursor];
+      const ghost = { position: new Vector3(), rotation: new Euler() };
+      pose(i, placed[i].tilt, LIFT, ghost);
+      const normal = new Vector3(0, 0, 1).applyEuler(ghost.rotation);
+      return { eye: ghost.position.clone().addScaledVector(normal, VIEW_DISTANCE), look: ghost.position };
+    },
+    hold(at: { point: Vector3; eye: Vector3 } | null): void {
+      held = at;
+    },
+    update(dt: number): void {
+      const k = 1 - Math.exp(-FLIP_EASE * dt);
+      for (let i = 0; i < records.length; i++) {
+        if (placed[i].kind !== "bin") continue;
+        const [t, l] = target(i);
+        const onTop = l > 0;
+        records[i].material.depthTest = !onTop;
+        records[i].renderOrder = onTop ? 1 : 0;
+        const h = held && l > 0 ? 1 : 0;
+        if (Math.abs(t - lean[i]) < 1e-4 && Math.abs(l - lift[i]) < 1e-4 && Math.abs(h - hold[i]) < 1e-4) continue;
+        lean[i] += (t - lean[i]) * k;
+        lift[i] += (l - lift[i]) * k;
+        hold[i] += (h - hold[i]) * k;
+        pose(i, lean[i], lift[i], records[i]);
+        present(i, hold[i]);
+      }
     },
     dispose() {
+      dropLabel();
       for (const d of [...disposables, ...wallDisposables, ...covers.values()]) d.dispose();
     },
   };

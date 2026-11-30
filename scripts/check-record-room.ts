@@ -6,7 +6,8 @@ import {
   CABINETS,
   CABINET_LENGTH,
   DISPLAY_COLUMNS,
-  DISPLAY_GAP,
+  DISPLAY_SIDE_GAP,
+  BIN_PITCH,
   DISPLAYS_PER_CABINET,
   SHELF_DEPTH,
   SHELF_LEAN,
@@ -19,12 +20,13 @@ import {
   SLEEVE,
   type Slot,
   WALL_Z,
-  binLabels,
+  dividers,
   curate,
   displaySlots,
+  runs,
   shelves,
   letterOf,
-  sortByArtist,
+  shelfOrder,
   toWorld,
   wallLayout,
 } from "../src/record-room.ts";
@@ -46,8 +48,8 @@ for (const cabinet of CABINETS) {
   const shelf = displaySlots(cabinet);
   assert.equal(shelf.length, DISPLAYS_PER_CABINET);
   assert.equal(DISPLAY_COLUMNS, BINS_PER_CABINET, "one shelf column over each bin");
-  assert.ok(DISPLAY_COLUMNS * (SLEEVE + DISPLAY_GAP) - DISPLAY_GAP <= CABINET_LENGTH, `${cabinet.name}: shelf records fit over the cabinet`);
-  assert.ok(near(Math.hypot(shelf[2].x - shelf[0].x, shelf[2].z - shelf[0].z) - SLEEVE, DISPLAY_GAP), `${cabinet.name}: columns evenly spaced`);
+  assert.ok(DISPLAY_COLUMNS * BIN_PITCH <= CABINET_LENGTH + 1e-9, `${cabinet.name}: shelf records fit over the cabinet`);
+  assert.ok(near(Math.hypot(shelf[2].x - shelf[0].x, shelf[2].z - shelf[0].z) - SLEEVE, DISPLAY_SIDE_GAP), `${cabinet.name}: columns evenly spaced`);
   assert.ok(shelf[0].y > shelf[1].y, "each column fills the top shelf then the bottom");
   for (const d of shelf) {
     assert.equal(d.tilt, SHELF_LEAN, "records lean back slightly");
@@ -72,10 +74,23 @@ for (const set of [CABINETS, CABINETS.filter((c) => c.name !== "front"), CABINET
       .filter((c) => c.yaw === shelf.yaw)
       .flatMap(displaySlots)
       .flatMap((d) => [-SLEEVE / 2, SLEEVE / 2].map((e) => (d.x - shelf.x) * Math.cos(shelf.yaw) - (d.z - shelf.z) * Math.sin(shelf.yaw) + e));
-    assert.ok(near(-shelf.length / 2, Math.min(...along) - DISPLAY_GAP), `${shelf.name}: shelf stops one gap past its first record`);
-    assert.ok(near(shelf.length / 2, Math.max(...along) + DISPLAY_GAP), `${shelf.name}: shelf stops one gap past its last record`);
+    assert.ok(near(-shelf.length / 2, Math.min(...along) - DISPLAY_SIDE_GAP), `${shelf.name}: shelf stops one gap past its first record`);
+    assert.ok(near(shelf.length / 2, Math.max(...along) + DISPLAY_SIDE_GAP), `${shelf.name}: shelf stops one gap past its last record`);
   }
 }
+
+for (const yaw of new Set(CABINETS.map((c) => c.yaw))) {
+  const side = CABINETS.filter((c) => c.yaw === yaw);
+  const run = runs(side, CABINET_LENGTH);
+  assert.equal(run.length, 1, "cabinets on one wall join into one run");
+  assert.ok(near(run[0].length, side.length * CABINET_LENGTH), "a run is exactly its cabinets end to end");
+  for (const kind of ["display", "bin"] as const) {
+    const top = kind === "display" ? side.flatMap(displaySlots).filter((_, i) => i % 2 === 0) : wallLayout(1000).slots.filter((s) => s.kind === "bin" && s.depth === 0 && s.yaw === yaw);
+    const along = top.map((d) => (d.x - run[0].x) * Math.cos(yaw) - (d.z - run[0].z) * Math.sin(yaw)).sort((a, b) => a - b);
+    for (let k = 1; k < along.length; k++) assert.ok(near(along[k] - along[k - 1], BIN_PITCH), `${kind} columns evenly spaced across the whole wall`);
+  }
+}
+assert.equal(runs(CABINETS.filter((c) => c.yaw !== 0), CABINET_LENGTH * 0.8).length, 4, "cabinets with a gap between them stay separate");
 
 const day = 86_400_000;
 const now = 1000 * day;
@@ -143,15 +158,46 @@ assert.ok(Math.max(...SHELF_TOPS) + SLEEVE < ROOM_HEIGHT, "shelf records below t
 
 const r = (artist: string, title = "x") => ({ artist, title });
 assert.deepEqual(
-  sortByArtist([r("Mogwai"), r("Beck"), r("aphex Twin"), r("", "Akira")]).map((x) => x.artist || x.title),
+  shelfOrder([r("Mogwai"), r("Beck"), r("aphex Twin"), r("", "Akira")]).map((x) => x.artist || x.title),
   ["Akira", "aphex Twin", "Beck", "Mogwai"],
 );
+const g = (artist: string, title: string, ...genres: string[]) => ({ artist, title, genres });
+assert.deepEqual(
+  shelfOrder([
+    g("Vince Guaraldi", "A Charlie Brown Christmas", "Soundtrack", "Christmas"),
+    g("Various", "Sing 2", "Soundtrack"),
+    g("Zappa", "Hot Rats"),
+    g("Michael Bublé", "Christmas", "christmas"),
+    g("Daft Punk", "TRON Legacy", "Soundtrack"),
+    g("Various", "Baby Driver", "Soundtrack"),
+    g("Abba", "Arrival", "Pop"),
+  ]).map((x) => x.title),
+  ["Arrival", "Hot Rats", "Baby Driver", "Sing 2", "TRON Legacy", "Christmas", "A Charlie Brown Christmas"],
+  "A–Z, then soundtracks by title, then Christmas (which wins over Soundtrack) by artist",
+);
+const rel = (title: string, released?: string) => ({ artist: "Radiohead", title, released: released ? Date.parse(released) : 0 });
+assert.deepEqual(
+  shelfOrder([rel("Undated"), rel("Kid A", "2000-10-02"), rel("Pablo Honey", "1993"), rel("OK Computer", "1997-05-21")]).map((x) => x.title),
+  ["Pablo Honey", "OK Computer", "Kid A", "Undated"],
+  "an artist's records run earliest release first, undated last",
+);
+assert.equal(letterOf(g("Various", "Sing 2", "Soundtrack")), "Soundtrack");
+assert.equal(letterOf(g("Vince Guaraldi", "A Charlie Brown Christmas", "Soundtrack", "Christmas")), "Christmas");
 assert.equal(letterOf(r("beck")), "B");
-assert.equal(letterOf(r("2Pac")), "#");
+assert.equal(letterOf(r("2Pac")), "P", "leading digits and punctuation are skipped");
+assert.equal(letterOf(r("“Weird Al”")), "W");
+assert.equal(letterOf(r("1999")), "A", "no letters files under A, never #");
 
-const { slots } = wallLayout(50);
-const records = [r("Abba"), r("Abba"), r("Abba"), r("Beck"), ...Array(45).fill(r("Cher")), r("Dido")];
-const labels = binLabels(slots, records);
-assert.deepEqual([...labels.slice(0, 3), labels[24]], ["A", "A–B", "C", "C–D"]);
+assert.deepEqual(
+  dividers([r("Abba"), r("Abba"), r("Beck"), r("Cher"), r("Cher"), g("Various", "Sing 2", "Soundtrack"), g("Bublé", "Christmas", "Christmas")]),
+  [
+    { index: 0, label: "A" },
+    { index: 2, label: "B" },
+    { index: 3, label: "C" },
+    { index: 5, label: "Soundtrack" },
+    { index: 6, label: "Christmas" },
+  ],
+  "one divider before the first record of each letter and section",
+);
 
 console.log("record room ok");

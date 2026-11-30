@@ -3,7 +3,9 @@ import type { RecordRoomData } from "./record-room-scene";
 import { findCover, isFilePrivate, noteDisplayName, simplifyWikiLink } from "./utils";
 
 const ARTIST_FIELD = "artists";
+const GENRES_FIELD = "genres";
 const PURCHASED_FIELD = "purchased";
+const RELEASED_FIELD = "released";
 const FORMAT_FIELDS = ["format", "formats"];
 const OWNED_FORMAT = "vinyl";
 
@@ -32,7 +34,9 @@ export function collectRecordRoomData(app: App): RecordRoomData {
         id: file.path,
         title: noteDisplayName(app, file),
         artist: text(frontmatter[ARTIST_FIELD]),
+        genres: [frontmatter[GENRES_FIELD]].flat().filter((g): g is string => typeof g === "string").map(simplifyWikiLink),
         purchased: Date.parse(String(frontmatter[PURCHASED_FIELD] ?? "")) || 0,
+        released: Date.parse(String(frontmatter[RELEASED_FIELD] ?? "")) || 0,
         cover: found && "file" in found ? found.file.path : null,
         coverIssue: found && "issue" in found ? found.issue : undefined,
       };

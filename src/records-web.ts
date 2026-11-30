@@ -7,17 +7,18 @@ import {
   EYE,
   LOOK,
   type RecordRoomData,
-  type RoomAlbum,
   createRecordRoom,
-  describe,
+  walker,
 } from "./record-room-scene";
-import { type Panel, connect, textPanel } from "./web-shell";
+import { connect } from "./web-shell";
 
 const DRAG_THRESHOLD_M = 0.015;
 const DRAG_THRESHOLD_PX = 4;
 const WALK_GAIN = 4;
 const TURN_GAIN = 2;
-const CARD_ANGLE = 0.03;
+const HOLD_DISTANCE_M = 0.45;
+const HOLD_DROP_M = 0.15;
+const FLIP_M = 0.03;
 
 async function main(): Promise<void> {
   const connection = await connect<RecordRoomData>();
@@ -50,6 +51,10 @@ async function main(): Promise<void> {
   controls.enablePan = false;
   controls.enableZoom = false;
   controls.rotateSpeed = -0.4;
+  const walkKeys = walker(camera, controls.target);
+  window.addEventListener("keydown", (e) => walkKeys.keydown(e));
+  window.addEventListener("keyup", (e) => walkKeys.keyup(e));
+  window.addEventListener("blur", () => walkKeys.release());
   window.addEventListener("resize", () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -77,40 +82,35 @@ async function main(): Promise<void> {
   renderer.xr.addEventListener("sessionend", () => {
     root.position.set(0, 0, 0);
     root.quaternion.identity();
-    select(null);
+    browse(null);
   });
 
-  let selected: { album: RoomAlbum; mesh: { getWorldPosition(v: Vector3): Vector3 } } | null = null;
-  let card: Panel | null = null;
-  const select = (hit: typeof selected) => {
-    selected = hit;
-    if (card) {
-      scene.remove(card);
-      card.material.map?.dispose();
-      card.material.dispose();
-      card = null;
-    }
-    if (!hit) return;
-    card = textPanel([{ text: describe(hit.album), color: "#e6e8ef", weight: 600 }], "#e6e8ef");
-    card.material.opacity = 1;
-    scene.add(card);
+  const holdInFront = () => {
+    const b = room.browsing;
+    if (!b || !renderer.xr.isPresenting) return room.hold(null);
+    const eye = root.worldToLocal(xrCamera().getWorldPosition(new Vector3()));
+    const toward = b.mesh.position.clone().sub(eye).setY(0).normalize();
+    const point = eye.clone().addScaledVector(toward, HOLD_DISTANCE_M);
+    point.y -= HOLD_DROP_M;
+    room.hold({ point, eye });
   };
-  const viewer = new Vector3();
-  const placeCard = () => {
-    if (!card || !selected) return;
-    xrCamera().getWorldPosition(viewer);
-    selected.mesh.getWorldPosition(card.position);
-    const h = CARD_ANGLE * card.position.distanceTo(viewer);
-    card.scale.set(h * (card.userData.aspect as number), h, 1);
-    card.position.y += 0.22;
-    card.lookAt(viewer);
+  const browse = (bin: number | null, depth = 0) => {
+    const wasOpen = room.browsing?.bin;
+    room.browse(bin, depth);
+    if (room.browsing?.bin !== wasOpen) holdInFront();
+  };
+  const flip = (delta: number) => {
+    const bin = room.browsing?.bin;
+    room.step(delta);
+    if (room.browsing?.bin !== bin) holdInFront();
   };
 
   const raycaster = new Raycaster();
   const tap = () => {
     const hit = room.pick(raycaster);
-    if (hit && selected?.album === hit.album) openNote(hit.album.id);
-    else select(hit);
+    const b = room.browsing;
+    if (b && hit?.album === b.album) return openNote(hit.album.id);
+    browse(hit ? hit.bin : null, hit?.depth);
   };
 
   const pointer = new Vector2();
@@ -153,7 +153,7 @@ async function main(): Promise<void> {
     });
     return hand;
   });
-  const gesture = { count: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
+  const gesture = { count: 0, flipped: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
   const yawAround = (point: Vector3, center: Vector3) => Math.atan2(point.x - center.x, point.z - center.z);
   const midpoint = (active: typeof hands) => {
     const sum = new Vector3();
@@ -167,6 +167,7 @@ async function main(): Promise<void> {
       gesture.count = active.length;
       if (!active.length) return;
       gesture.start.copy(midpoint(active));
+      gesture.flipped = 0;
       xrCamera().getWorldPosition(gesture.head);
       gesture.position.copy(root.position);
       gesture.quaternion.copy(root.quaternion);
@@ -175,6 +176,17 @@ async function main(): Promise<void> {
     if (!active.length) return;
     const now = midpoint(active);
     const delta = now.clone().sub(gesture.start).setY(0);
+    if (active.length === 1 && room.browsing) {
+      const [hand] = active;
+      const steps = Math.trunc((gesture.start.y - now.y) / FLIP_M);
+      if (!hand.gestured && Math.abs(gesture.start.y - now.y) < DRAG_THRESHOLD_M) return;
+      hand.gestured = true;
+      if (steps !== gesture.flipped) {
+        flip(steps - gesture.flipped);
+        gesture.flipped = steps;
+      }
+      return;
+    }
     if (active.length === 1) {
       const [hand] = active;
       if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
@@ -187,14 +199,20 @@ async function main(): Promise<void> {
     }
     root.position.copy(gesture.position).addScaledVector(delta, WALK_GAIN);
   };
+  let last = performance.now();
   renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    room.update(Math.min(0.1, (now - last) / 1000));
+    last = now;
     if (needsHome && renderer.xr.isPresenting) {
       needsHome = false;
       standAtEye();
     }
-    if (!renderer.xr.isPresenting) controls.update();
+    if (!renderer.xr.isPresenting) {
+      walkKeys.step();
+      controls.update();
+    }
     move();
-    placeCard();
     renderer.render(scene, camera);
   });
 }
