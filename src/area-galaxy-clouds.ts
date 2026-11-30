@@ -116,7 +116,7 @@ export function createClouds(
   }
   const clouds: Cloud[] = [];
   for (const [root, stars] of byRoot) {
-    const extent = clusterByName.get(root)?.extent ?? 0;
+    const extent = clusterByName.get(root)?.radius ?? 0;
     const rand = seededRandom(hashSeed(`cloud:${root}`));
     const count = Math.min(MAX_CLOUDS_PER_AREA, Math.round(CLOUDS_PER_SQRT_STAR * Math.sqrt(stars.length)));
     for (let i = 0; i < count; i++) {

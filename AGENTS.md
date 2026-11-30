@@ -140,41 +140,69 @@ layout is computed once when the view opens; it does not follow edits.
 
 **Open Area Galaxy** (`src/area-galaxy-view.ts`) draws every note, private
 ones included, as a star in 3D with `three`. Positions come from `src/area-galaxy.ts` (no
-`obsidian` import, checked by `npm test`), not a force simulation: each area
-gets an anchor on a Fibonacci sphere around its parent (top-level areas on a
-sphere bent into two brain hemispheres by `brainShape`), pushed out only as far
-as its own and its neighbours' extents need (`fitShell`). Siblings that share
-notes take neighbouring slots (`arrange`) and may overlap deeper, in proportion
-to how much they share (`AFFINITY_PULL`), and a note sits at the
-mean of its areas' anchors plus a Gaussian offset seeded by its path, so the
-layout is the same every time and multi-area notes land between clusters.
-`Brain/North Star.md` is pinned at the origin and drawn with its own colour and
-rotating four-point sprite. The rest of `Brain/` rings it, and top-level areas
-are pushed outside that ring. Archived areas (`Archives/*.md` with
-`type: area`) are drawn dim, grey and still. One whose parent is live stays
-inside that family; the rest form a ring outside the live sky. A note sits
-with its live areas if it has any, and is dimmed only when every area it has
-is archived. Archived areas in the outer ring never get a label; an archived
-child of a live area shows a dim italic label only once you drill into its
-parent. The **Archived** button hides their stars and labels. Area-less `Days/` notes form a
-**Days** section placed like a top-level area (synthetic `Days` and year areas
-are added before layout), split into one sub-cluster per year
-(`yearOf` reads the `YYYY-MM-DD` in the path; others go to `Undated`), so the
-year labels appear once you click Days. Every other area-less note is scattered,
-grey and dim, in a thin outer ring around the whole sky (archive ring included);
-the **Archived** button hides it too. A note counts as area-less when
-none of its `areas:` names a known area.
+`obsidian` import, checked by `npm test`), not a force simulation, and are
+fully seeded, so the galaxy is the same every load. It is a flocculent spiral
+disc, thicker in the bulge (`BULGE_THICKNESS`) and gently warped (`WARP`), not
+flat:
+
+- **The core is the North Star.** `Brain/North Star.md` sits at the origin,
+  drawn large (`NORTH_STAR_SIZE`) inside a warm additive glow
+  (`CORE_GLOW_CORES` × the brain core, in the scene), and the rest of `Brain/`
+  is the flattened bulge around it.
+- **One arm per live top-level area.** Arms go around the disc in frontmatter
+  `priority` order (no priority last, by name, so synthetic Days comes last),
+  each in a wedge sized by `√notes` (Days gets the average area arm's wedge), filling `ARM_FILL`
+  of it with a seeded drift (`ARM_DRIFT`), and wound outward as a log spiral
+  (`ARM_TWIST`). `Cluster.angle` is an area's lane angle at the inner edge.
+- **Sub-areas are strands inside their parent's arm.** A parent's lane is
+  split by `√notes` among its children (alternating either side, `LANE_FILL`
+  leaving dark gaps) with the parent's own notes down the middle.
+- **Distance from the core is creation time.** Newest notes sit by the North
+  Star, oldest at the arm tips: a note's percentile among every note's
+  `created` maps to radius by area (`√`), so the disc has an even density and
+  the newest notes aren't crowded at the core, which stays clear out to
+  `CORE_GAP` brain cores. `area-galaxy-data.ts` takes `created` from
+  frontmatter, else a `YYYY-MM-DD` in the path, else `file.stat.ctime`.
+- **Days is an arm too**, but it isn't split angularly: its synthetic year and
+  month areas (`yearOf`/`monthOf`, others `Undated`) share the Days lane, so
+  each is a knot at its own time along the arm. Year labels show once you click
+  Days, month labels (`clusterLabel` turns `2025-03` into "March") once you
+  click a year. A day in a month that didn't exist at load (`starFor`) joins
+  its year.
+- **Multi-area notes** sit in their first live area's strand. For every other
+  area (ancestors skipped) the layout adds a `Bridge`: an arc around the disc
+  at the note's distance, ending in that area's lane, drawn faint
+  (`BRIDGE_OPACITY`) and hidden while isolating.
+- Archived areas (`Archives/*.md` with `type: area`) are dim, grey and still.
+  An archived child of a live area keeps its strand; archived roots and their
+  notes drift in the outer halo (`HALO_GAP`, never labelled). A note sits with
+  its live areas if it has any. Every area-less note is scattered, grey and
+  dim, in the same halo; the **Archived** button hides all of these. A note
+  counts as area-less when none of its `areas:` names a known area.
+
+The disc spins rigidly about its own axis (`SWIRL_SPEED`, the shader swirl);
+differential rotation would wind the arms up within minutes. Nothing else
+rotates: no camera auto-orbit on desktop, no room-axis spin in the headset.
+The spin pauses while an area is focused or isolated, so it can't drift out
+from under you, and resumes at Home; label anchors and focus flights use
+`anchor()`, which applies the same swirl. Both shells open at an
+isometric angle (`ISO_ELEVATION`, `ISO_AZIMUTH` in the scene): the Obsidian
+camera from there, the headset by tipping the disc toward you.
 Star size comes from backlinks and word count (`file.stat.size / 6`, so no
 file reads are needed). People (`Relationships/`, flagged `person` by
 `area-galaxy-data.ts`) with at least `PERSON_MIN_BACKLINKS` backlinks get an
 `aHalo` weight, log-scaled against the most-linked person: the sprite grows by
 `HALO_ROOM` to fit a tilted, slowly turning orbit ring around an unchanged
 core, and from `PERSON_SECOND_ORBIT` up a second crossing orbit, so the
-heaviest people read as small atoms. Swirl, twinkle and the intro run in the shader. `swirl()`
+heaviest people read as small atoms. An area's own note (its anchor star)
+keeps its full area colour and gets `aArea` instead: a flat, untilted orbit
+track (`AREA_ROOM`) with one moon per live child area (up to `MAX_MOONS`)
+circling it, so a big area visibly breaks into sub-areas and a leaf area shows
+the bare track. Swirl, twinkle and the intro run in the shader. `swirl()`
 in the layout module mirrors the GLSL so that CPU picking matches what is drawn;
 change both together. Once the camera is within `NORTH_VIEW_CORES` brain-core radii of
-the North Star, both the swirl (its clock pauses, so stars don't jump on
-leaving) and the camera auto-orbit stop. Only top-level labels show by default; clicking an area
+the North Star, the swirl stops (its clock pauses, so stars don't jump on
+leaving). Only top-level labels show by default; clicking an area
 label flies to it and reveals its children's labels (and keeps every ancestor's
 children open, so you can drill down). Clicking the label of the
 area you're already focused on isolates it (`isolate` in the scene, an
@@ -195,7 +223,7 @@ parented to the sky, so it costs one texture lookup per pixel afterwards.
 `src/area-galaxy-clouds.ts` adds gas around each live top-level area: up to
 `MAX_CLOUDS_PER_AREA` camera-facing quads per area (`MAX_CLOUDS` overall),
 placed on a seeded sample of that area's stars, tinted with the area colour,
-sized from its extent, and textured from a noise atlas built once in JS. They
+sized from its lane width (`radius`), and textured from a noise atlas built once in JS. They
 use the same `place()` swirl as the stars, fade out as you get close
 (`CLOUD_NEAR_FADE`), and isolation shows only the isolated area's root.
 `CLOUD_OPACITY` is the main knob.
@@ -210,7 +238,7 @@ web page's pre-VR card and the headset's help card show its `vision` column, so
 add or rename a control there, never in a shell. Obsidian keys: Esc/⌫/[ back,
 ⇧⌫/] forward, H home, Space pause, ? help, plus the button bar top-right;
 clicking North Star steps inside (⌘-click opens the note). Pause stops the
-swirl and the auto-orbit or spin, twinkle keeps running. The focused label (and
+swirl, twinkle keeps running. The focused label (and
 any hovered label on desktop) is a solid pill in its area colour.
 
 **Follow** (off by default; ◎ in the button bar, ○ Follow in the dock) tracks
@@ -238,7 +266,7 @@ src/area-galaxy.ts          layout (pure, tested)
 src/area-galaxy-data.ts     Obsidian → GalaxyData JSON (areas, notes, link pairs)
 src/area-galaxy-scene.ts    three scene, shaders, colours, focus/drill-down, archived toggle, describe()
 src/area-galaxy-view.ts     Obsidian shell: OrbitControls, DOM labels + spreadLabels, hover, Escape
-src/galaxy-web.ts           WebXR shell: VRButton, sprite labels faded by depth, pinch input
+src/galaxy-web.ts           WebXR shell: VRButton, panel labels faded by depth, pinch input
 src/galaxy-server.ts        Local REST API routes
 ```
 
@@ -259,8 +287,7 @@ scales the galaxy about your head by `exp(push × PUSH_GAIN)`, so it moves
 farther and bigger or closer and smaller at the same apparent size; the home
 pose moves with it, so Home and later gestures keep the new distance)
 (around the point in front of you, so a focused area stays put), and two hands
-scale and rotate. The galaxy spins slowly (`SPIN`) except while a hand is
-pinching or a flight is running. Every gesture and the spin pivot on `home.position`, the
+scale and rotate. Every gesture pivots on `home.position`, the
 focus point in front of you, so zooming and rotating never move what you're
 looking at; only drilling in or going back changes what sits there.
 Pinching the **North Star** label (headset only; desktop still opens the note)
@@ -271,7 +298,10 @@ head; the dock's Back or Home brings you out.
 visionOS gives no gaze hover, so feedback starts at the pinch: whatever a
 pinch's ray lands on (label or dock button) lights up as a pill, or grows,
 until release, and dragging past `DRAG_THRESHOLD_M` cancels it. The focused
-label stays lit. A small dock of sprite buttons (☰ · Back · Home · Forward ·
+label stays lit. Labels, the note card, the dock and the help card are flat
+panels, not billboards: each turns to face `eye`, the head position captured
+with the home pose, and is sized and faded from there, so moving your head
+never moves or turns them. A small dock of panel buttons (☰ · Back · Home · Forward ·
 Pause/Play · Help) floats `DOCK_DISTANCE_M` ahead and `DOCK_DROP_M` below the head, placed
 with the home pose when the session starts. ☰, always the leftmost, collapses
 the dock to itself (and closes the help card).

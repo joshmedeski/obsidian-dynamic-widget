@@ -2,7 +2,8 @@ import type { App, TFile } from "obsidian";
 import type { GalaxyNote } from "./area-galaxy";
 import type { GalaxyData, GalaxyDataNote } from "./area-galaxy-scene";
 import { areasOf, getAllAreaFiles } from "./areas-hierarchy";
-import { isValidHex } from "./utils";
+import { DAYS } from "./area-galaxy";
+import { areaIcon, dayFileNameRegex, FOLDER_ICONS, formatDayNoteTitle, isValidHex, noteBullet } from "./utils";
 
 const NORTH_STAR_PATH = "Brain/North Star.md";
 const BRAIN_FOLDER = "Brain/";
@@ -28,7 +29,8 @@ function kindOf(path: string): GalaxyNote["kind"] {
 
 const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number): GalaxyDataNote => ({
   id: file.path,
-  title: file.basename,
+  title: dayFileNameRegex.test(file.basename) ? formatDayNoteTitle(file.basename) : file.basename,
+  icon: noteBullet(app, file, ""),
   kind: kindOf(file.path),
   person: file.path.startsWith(PEOPLE_FOLDER),
   folder: file.path.includes("/") ? file.path.split("/")[0] : null,
@@ -36,7 +38,16 @@ const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number)
   anchor,
   words: file.stat.size / 6,
   backlinks,
+  created: createdAt(app, file),
 });
+
+function createdAt(app: App, file: TFile): number {
+  const parse = (value: unknown) => (typeof value === "string" ? Date.parse(value) : Number.NaN);
+  const fromFrontmatter = parse(app.metadataCache.getFileCache(file)?.frontmatter?.created);
+  if (Number.isFinite(fromFrontmatter)) return fromFrontmatter;
+  const fromPath = parse(/\d{4}-\d{2}-\d{2}/.exec(file.path)?.[0]);
+  return Number.isFinite(fromPath) ? fromPath : file.stat.ctime;
+}
 
 export function galaxyNote(app: App, path: string): GalaxyDataNote | null {
   const file = app.vault.getFileByPath(path);
@@ -72,18 +83,23 @@ export function collectGalaxyData(app: App): GalaxyData {
 
   return {
     areas: areaFiles.map((file) => {
-      const color = app.metadataCache.getFileCache(file)?.frontmatter?.color;
+      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+      const color = frontmatter?.color;
+      const priority = Number(frontmatter?.priority);
       return {
         name: file.basename,
         parent: areasOf(app, file)[0] ?? null,
         archived: archived.has(file.basename),
         color: isValidHex(color) ? color.trim() : null,
+        priority: frontmatter?.priority != null && Number.isFinite(priority) ? priority : null,
         path: file.path,
+        icon: areaIcon(app, file.basename) ?? null,
       };
     }),
     notes: files.map((file) =>
       toNote(app, file, anchorPaths.has(file.path) ? file.basename : null, backlinks.get(file.path) ?? 0),
     ),
     links,
+    labelIcons: { [DAYS]: FOLDER_ICONS.Days },
   };
 }

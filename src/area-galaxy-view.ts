@@ -1,9 +1,9 @@
-import { type App, FileView, ItemView, Platform, Scope, type WorkspaceLeaf } from "obsidian";
+import { type App, FileView, ItemView, Scope, type WorkspaceLeaf } from "obsidian";
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { type Cluster, type Vec3, spreadLabels } from "./area-galaxy";
 import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
-import { BACKGROUND, FLY_SECONDS, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
+import { BACKGROUND, FLY_SECONDS, ISO_AZIMUTH, ISO_ELEVATION, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 import { openInTab } from "./utils";
 
@@ -23,6 +23,7 @@ const LABEL_EASE = 0.25;
 const NORTH_LABEL_DROP_PX = 22;
 const NORTH_VIEW_CORES = 2;
 const INSIDE_CORES = 0.5;
+const HOME_DISTANCE = 1.3;
 
 interface Flight {
   start: number;
@@ -107,18 +108,23 @@ export class AreaGalaxyView extends ItemView {
     const scene = new Scene();
     scene.add(sky, galaxyScene.root);
     const camera = new PerspectiveCamera(FOV, 1, 0.5, galaxy.radius * (SKY_DISTANCE + 7));
-    const home = { camera: new Vector3(0, galaxy.radius * 0.2, galaxy.radius * 1.1), target: new Vector3() };
+    const home = {
+      camera: new Vector3(
+        Math.sin(ISO_AZIMUTH) * Math.cos(ISO_ELEVATION),
+        Math.sin(ISO_ELEVATION),
+        Math.cos(ISO_AZIMUTH) * Math.cos(ISO_ELEVATION),
+      ).multiplyScalar(galaxy.radius * HOME_DISTANCE),
+      target: new Vector3(),
+    };
     camera.position.copy(home.camera);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.autoRotateSpeed = 0.25;
-    let orbiting = !Platform.isMobile;
     controls.minDistance = 2;
     controls.maxDistance = galaxy.radius * 6;
 
     const labels = galaxyScene.labelClusters.map((cluster) => {
-      const el = labelLayer.createDiv({ cls: `area-galaxy-label depth-${cluster.depth}`, text: cluster.name });
+      const el = labelLayer.createDiv({ cls: `area-galaxy-label depth-${cluster.depth}`, text: galaxyScene.areaLabel(cluster.name) });
       el.toggleClass("is-folder", cluster.folder);
       el.toggleClass("is-archived", cluster.archived);
       el.style.setProperty("--area-color", galaxyScene.colorOf(cluster.name));
@@ -167,7 +173,7 @@ export class AreaGalaxyView extends ItemView {
         setHovered(null);
       });
     }
-    const northLabel = north ? labelLayer.createDiv({ cls: "area-galaxy-label is-north", text: "North Star" }) : null;
+    const northLabel = north ? labelLayer.createDiv({ cls: "area-galaxy-label is-north", text: galaxyScene.northLabel }) : null;
     northLabel?.addEventListener("click", (e) => {
       if (e.metaKey || e.ctrlKey) this.openPath(north?.id ?? null);
       else visit({ kind: "inside" });
@@ -182,7 +188,6 @@ export class AreaGalaxyView extends ItemView {
         fromCamera: camera.position.clone(),
         toCamera: cameraPos,
       };
-      orbiting = false;
     };
     const focus = (cluster: Cluster | null) => {
       galaxyScene.focus(cluster);
@@ -191,7 +196,8 @@ export class AreaGalaxyView extends ItemView {
     };
     const flyTo = (cluster: Cluster) => {
       focus(cluster);
-      const target = new Vector3(cluster.x, cluster.y, cluster.z);
+      const at = galaxyScene.anchor(cluster);
+      const target = new Vector3(at.x, at.y, at.z);
       const dir = camera.position.clone().sub(controls.target).normalize();
       startFlight(target, target.clone().add(dir.multiplyScalar(cluster.extent * 2.5)));
     };
@@ -225,10 +231,8 @@ export class AreaGalaxyView extends ItemView {
       tooltip.toggleClass("is-hidden", i === null);
       if (i === null) return;
       if (i !== tooltipFor) {
-        const { title, meta } = galaxyScene.describe(i);
         tooltip.empty();
-        tooltip.createDiv({ cls: "area-galaxy-tooltip-title", text: title });
-        if (meta) tooltip.createDiv({ cls: "area-galaxy-tooltip-meta", text: meta });
+        tooltip.createDiv({ cls: "area-galaxy-tooltip-title", text: galaxyScene.describe(i) });
       }
       tooltipFor = i;
       tooltip.style.transform = `translate(${x + 14}px, ${y + 14}px)`;
@@ -288,7 +292,6 @@ export class AreaGalaxyView extends ItemView {
     const goHome = () => {
       focus(null);
       startFlight(home.target.clone(), home.camera.clone());
-      orbiting = !Platform.isMobile;
     };
     const stepInside = () => {
       focus(null);
@@ -429,7 +432,6 @@ export class AreaGalaxyView extends ItemView {
 
     const frame = () => {
       const inNorthView = camera.position.length() <= galaxy.core * NORTH_VIEW_CORES;
-      controls.autoRotate = orbiting && !inNorthView && !paused;
       galaxyScene.tick(!inNorthView && !paused);
 
       if (flight) {

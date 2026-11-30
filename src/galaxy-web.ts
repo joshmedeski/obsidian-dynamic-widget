@@ -2,13 +2,14 @@ import {
   CanvasTexture,
   type Group,
   Matrix4,
+  Mesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   Quaternion,
   Raycaster,
   SRGBColorSpace,
   Scene,
-  Sprite,
-  SpriteMaterial,
   Vector3,
   WebGLRenderer,
 } from "three";
@@ -17,6 +18,8 @@ import type { Cluster } from "./area-galaxy";
 import {
   BACKGROUND,
   FLY_SECONDS,
+  ISO_AZIMUTH,
+  ISO_ELEVATION,
   type GalaxyData,
   type GalaxyDataNote,
   NORTH_STAR_COLOR,
@@ -44,7 +47,6 @@ const LABEL_MIN_M = 0.08;
 const LABEL_EASE = 0.2;
 const LABEL_PX = 64;
 const PICK_ANGLE = 0.02;
-const SPIN = 0.03;
 const RELOAD_POLL_MS = 1500;
 const FOLLOW_POLL_MS = 1000;
 const DRAG_RADIANS_PER_M = 5;
@@ -59,6 +61,13 @@ const DOCK_DISABLED = 0.3;
 const HELP_LINE_M = 0.018;
 const LIT_SCALE = 1.35;
 const LIT_TEXT = "#05060a";
+
+function isoTilt(): Quaternion {
+  const lookDown = Math.atan2(HOME_DROP_M, HOME_DISTANCE_M);
+  return new Quaternion()
+    .setFromAxisAngle(new Vector3(1, 0, 0), ISO_ELEVATION - lookDown)
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), ISO_AZIMUTH));
+}
 
 function apiKey(): string | null {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("key");
@@ -81,7 +90,10 @@ function askForKey(message: string): void {
   document.body.appendChild(form);
 }
 
-function textSprite(lines: { text: string; color: string; weight: number }[], pill?: string): Sprite {
+type Panel = Mesh<PlaneGeometry, MeshBasicMaterial>;
+const PANEL = new PlaneGeometry(1, 1);
+
+function textPanel(lines: { text: string; color: string; weight: number }[], pill?: string): Panel {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
   const font = (weight: number) => `${weight} ${LABEL_PX * 0.75}px system-ui, sans-serif`;
@@ -110,8 +122,9 @@ function textSprite(lines: { text: string; color: string; weight: number }[], pi
   });
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const sprite = new Sprite(
-    new SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }),
+  const sprite = new Mesh(
+    PANEL,
+    new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }),
   );
   sprite.userData.aspect = canvas.width / canvas.height;
   sprite.userData.lines = lines.length;
@@ -122,7 +135,6 @@ function textSprite(lines: { text: string; color: string; weight: number }[], pi
 function showPageHelp(): void {
   const details = document.createElement("details");
   details.className = "help";
-  details.open = true;
   const summary = document.createElement("summary");
   summary.textContent = "How to move around in Vision Pro";
   const table = document.createElement("table");
@@ -182,7 +194,10 @@ async function main(): Promise<void> {
   scene.add(sky, root);
   sky.scale.setScalar(SKY_M / (galaxy.radius * SKY_DISTANCE));
 
-  const home = { position: new Vector3(0, 0, -HOME_DISTANCE_M * 1.6), quaternion: new Quaternion() };
+  const home = {
+    position: new Vector3(0, 0, -HOME_DISTANCE_M * 1.6),
+    quaternion: isoTilt(),
+  };
   const placeHome = (g: Group) => {
     g.position.copy(home.position);
     g.quaternion.copy(home.quaternion);
@@ -191,6 +206,7 @@ async function main(): Promise<void> {
   placeHome(root);
 
   const head = new Vector3();
+  const eye = new Vector3();
   const xrCamera = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
   let needsHome = false;
   renderer.xr.addEventListener("sessionstart", () => {
@@ -199,12 +215,15 @@ async function main(): Promise<void> {
   const homeInFrontOfHead = () => {
     const cam = xrCamera();
     cam.getWorldPosition(head);
+    eye.copy(head);
     const forward = new Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion()));
     forward.y = 0;
     forward.normalize();
     home.position.copy(head).addScaledVector(forward, HOME_DISTANCE_M);
     home.position.y -= HOME_DROP_M;
-    home.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-forward.x, -forward.z));
+    home.quaternion
+      .setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-forward.x, -forward.z))
+      .multiply(isoTilt());
     placeHome(root);
     pivot.copy(home.position);
     placeDock(head, forward);
@@ -246,7 +265,8 @@ async function main(): Promise<void> {
     pivot.copy(home.position);
     galaxyScene.focus(cluster);
     const scale = FOCUS_EXTENT_M / cluster.extent;
-    const offset = new Vector3(cluster.x, cluster.y, cluster.z).applyQuaternion(root.quaternion).multiplyScalar(scale);
+    const at = galaxyScene.anchor(cluster);
+    const offset = new Vector3(at.x, at.y, at.z).applyQuaternion(root.quaternion).multiplyScalar(scale);
     flyToPose({ position: home.position.clone().sub(offset), quaternion: root.quaternion.clone(), scale });
   };
   const show = (stop: Stop) => {
@@ -274,17 +294,17 @@ async function main(): Promise<void> {
     drop: number,
     cluster: Cluster | null,
   ) => {
-    const lit = textSprite([{ text, color, weight: 700 }], color);
+    const lit = textPanel([{ text, color, weight: 700 }], color);
     lit.renderOrder = 11;
-    return { sprite: textSprite([{ text, color, weight }]), lit, anchor, show, angle, drop, cluster };
+    return { sprite: textPanel([{ text, color, weight }]), lit, anchor, show, angle, drop, cluster };
   };
   const labelEntries = [
     ...(north
-      ? [labelEntry("North Star", NORTH_STAR_COLOR, 600, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, LABEL_ANGLE, 1, null)]
+      ? [labelEntry(galaxyScene.northLabel, NORTH_STAR_COLOR, 600, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, LABEL_ANGLE, 1, null)]
       : []),
     ...galaxyScene.labelClusters.map((cluster) =>
       labelEntry(
-        cluster.name,
+        galaxyScene.areaLabel(cluster.name),
         galaxyScene.colorOf(cluster.name),
         cluster.depth === 0 ? 600 : 400,
         () => galaxyScene.anchor(cluster),
@@ -299,12 +319,12 @@ async function main(): Promise<void> {
   for (const e of labelEntries) scene.add(e.sprite, e.lit);
 
   const dockButton = (text: string, action: () => void) => {
-    const sprite = textSprite([{ text, color: "#e6e8ef", weight: 600 }]);
+    const sprite = textPanel([{ text, color: "#e6e8ef", weight: 600 }]);
     sprite.material.opacity = 1;
     scene.add(sprite);
     return { sprite, action };
   };
-  const helpCard = textSprite(
+  const helpCard = textPanel(
     CONTROLS.map((c) => ({ text: `${c.verb} · ${c.vision}`, color: "#c9cedb", weight: 400 })),
   );
   helpCard.material.opacity = 1;
@@ -382,6 +402,7 @@ async function main(): Promise<void> {
         b.sprite.position.copy(anchor).addScaledVector(right, x + widths[i] / 2);
         b.sprite.scale.set(DOCK_HEIGHT_M * (b.sprite.userData.aspect as number), DOCK_HEIGHT_M, 1);
         b.sprite.userData.base = b.sprite.scale.clone();
+        b.sprite.lookAt(eye);
       }
       x += widths[i] + DOCK_GAP_M;
     });
@@ -389,6 +410,7 @@ async function main(): Promise<void> {
     helpCard.scale.set(HELP_LINE_M * lines * (helpCard.userData.aspect as number), HELP_LINE_M * lines, 1);
     helpCard.position.copy(anchor);
     helpCard.position.y += DOCK_HEIGHT_M + (HELP_LINE_M * lines) / 2;
+    helpCard.lookAt(eye);
   };
   placeDock(new Vector3(), new Vector3(0, 0, -1));
   const refreshDock = () => {
@@ -407,7 +429,7 @@ async function main(): Promise<void> {
   };
 
   let selected: number | null = null;
-  let card: Sprite | null = null;
+  let card: Panel | null = null;
   const select = (i: number | null) => {
     selected = i;
     galaxyScene.highlight(i);
@@ -418,28 +440,25 @@ async function main(): Promise<void> {
       card = null;
     }
     if (i === null) return;
-    const { title, meta } = galaxyScene.describe(i);
-    card = textSprite([
-      { text: title, color: "#e6e8ef", weight: 600 },
-      ...(meta ? [{ text: meta, color: "#9aa0b0", weight: 400 }] : []),
-    ]);
+    card = textPanel([{ text: galaxyScene.describe(i), color: "#e6e8ef", weight: 600 }]);
     card.material.opacity = 1;
     scene.add(card);
   };
 
   const world = new Vector3();
-  const sizeSprite = (sprite: Sprite, at: Vector3, angle: number, lines = 1) => {
-    const h = angle * at.distanceTo(head) * lines;
+  const sizeSprite = (sprite: Panel, at: Vector3, angle: number, lines = 1) => {
+    const h = angle * at.distanceTo(eye) * lines;
     sprite.scale.set(h * (sprite.userData.aspect as number), h, 1);
+    sprite.lookAt(eye);
   };
   const placeLabels = () => {
     root.getWorldPosition(world);
-    const centre = world.distanceTo(head);
+    const centre = world.distanceTo(eye);
     const radius = galaxy.radius * root.scale.x;
     for (const e of labelEntries) {
       const a = e.anchor();
       e.sprite.position.copy(root.localToWorld(world.set(a.x, a.y, a.z)));
-      const d = e.sprite.position.distanceTo(head);
+      const d = e.sprite.position.distanceTo(eye);
       sizeSprite(e.sprite, e.sprite.position, e.angle);
       e.sprite.position.y -= e.drop * e.sprite.scale.y;
       const depth = (d - centre) / radius;
@@ -489,7 +508,6 @@ async function main(): Promise<void> {
   type Target = { kind: "dock"; button: (typeof dockButtons)[number] } | { kind: "help" } | { kind: "label"; entry: LabelEntry };
   const targetAt = (origin: Vector3, direction: Vector3): Target | null => {
     raycaster.set(origin, direction);
-    raycaster.camera = xrCamera();
     const objects = [
       ...dockButtons.map((b) => b.sprite),
       helpCard,
@@ -616,10 +634,6 @@ async function main(): Promise<void> {
     away(home.position.copy(hand.drag.home));
     homeScale = hand.drag.homeScale * k;
   };
-  const spin = (dt: number) => {
-    if (flight || hands.some((h) => h.pinching)) return;
-    rotateAbout(pose(), new Quaternion().setFromAxisAngle(up, SPIN * dt));
-  };
 
   const applyTwoHand = () => {
     if (!twoHand) return;
@@ -651,13 +665,9 @@ async function main(): Promise<void> {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  let last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const dt = (now - last) / 1000;
-    last = now;
     galaxyScene.tick(!inside && !paused);
-    if (!inside && !paused) spin(dt);
     refreshDock();
 
     if (flight) {

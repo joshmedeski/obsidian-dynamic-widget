@@ -32,7 +32,7 @@ const page = (script: string) => `<!doctype html>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; color: #e6e8ef; font: 16px system-ui, sans-serif; }
 canvas { display: block; }
 form { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; }
-.help { position: fixed; left: 16px; bottom: 16px; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 12px; background: rgba(10, 12, 20, 0.85); border: 1px solid #333a4a; font-size: 14px; }
+.help { position: fixed; left: 16px; top: 16px; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 12px; background: rgba(10, 12, 20, 0.85); border: 1px solid #333a4a; font-size: 14px; }
 .help summary { cursor: pointer; font-weight: 600; }
 .help table { margin-top: 8px; border-collapse: collapse; }
 .help td { padding: 3px 12px 3px 0; vertical-align: top; }

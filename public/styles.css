@@ -1931,10 +1931,6 @@ h4.dynamic-widget-time-group-label:first-of-type {
   pointer-events: none;
 }
 
-.area-galaxy-tooltip-meta {
-  color: #9aa0b0;
-}
-
 .area-galaxy-toggle {
   position: absolute;
   top: var(--size-4-3);

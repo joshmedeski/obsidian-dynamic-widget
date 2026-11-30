@@ -8,6 +8,7 @@ export interface GalaxyArea {
   name: string;
   parent: string | null;
   archived?: boolean;
+  priority?: number | null;
 }
 
 export type StarKind = "north" | "brain" | "day" | "note";
@@ -20,6 +21,7 @@ export interface GalaxyNote {
   folder: string | null;
   words: number;
   backlinks: number;
+  created?: number;
 }
 
 export interface Cluster extends Vec3 {
@@ -31,6 +33,7 @@ export interface Cluster extends Vec3 {
   extent: number;
   archived: boolean;
   folder: boolean;
+  angle: number;
 }
 
 export interface Star extends Vec3 {
@@ -42,34 +45,47 @@ export interface Star extends Vec3 {
   archived: boolean;
 }
 
+export interface Bridge {
+  star: number;
+  points: Vec3[];
+}
+
 export interface Galaxy {
   core: number;
   days: number;
   clusters: Cluster[];
   stars: Star[];
+  bridges: Bridge[];
   radius: number;
   starFor: (note: GalaxyNote) => Star;
 }
 
 const RADIUS_PER_SQRT_NOTE = 6;
 const MIN_CLUSTER_RADIUS = 10;
-const PACKING = 0.85;
-const AFFINITY_PULL = 0.5;
-const BRAIN_FISSURE = 0.2;
-const BRAIN_WIDTH = 0.55;
-const BRAIN_TOP = 0.6;
-const BRAIN_BOTTOM = 0.45;
-const BRAIN_LENGTH = 1;
-const STAR_SPREAD = 0.6;
-const RING_GAP = 1.1;
-const RING_THICKNESS = 0.2;
-const CORE_GAP = 1.1;
-const ARCHIVE_GAP = 1.15;
-const NORTH_STAR_SIZE = 9;
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const NORTH_STAR_SIZE = 16;
+const CORE_GAP = 3;
+const DISC_PER_SQRT_NOTE = 9;
+const DISC_MIN_SPAN = 3;
+const ARM_TWIST = 1.1;
+const ARM_FILL = 0.6;
+const ARM_DRIFT = 0.5;
+const LANE_FILL = 0.8;
+const LANE_SPREAD = 0.3;
+const MIN_WEIGHT = 2;
+const RADIAL_JITTER = 0.02;
+const DISC_THICKNESS = 0.02;
+const BULGE_THICKNESS = 0.1;
+const BULGE_FALLOFF = 0.2;
+const BRAIN_FLATTEN = 0.5;
+const WARP = 0.05;
+const HALO_GAP = 1.12;
+const HALO_THICKNESS = 0.2;
+const HALO_HEIGHT = 0.06;
+const ARCHIVE_SPREAD = 0.15;
+const BRIDGE_STEP = 0.08;
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export const SWIRL_SPEED = 0.06;
-export const SWIRL_FALLOFF = 40;
+export const SWIRL_SPEED = 0.03;
 
 export function hashSeed(s: string): number {
   let h = 2166136261;
@@ -91,12 +107,6 @@ function gaussian(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
 }
 
-export function fibonacciSphere(i: number, n: number): Vec3 {
-  const y = 1 - (2 * i + 1) / n;
-  const r = Math.sqrt(1 - y * y);
-  return { x: Math.cos(GOLDEN_ANGLE * i) * r, y, z: Math.sin(GOLDEN_ANGLE * i) * r };
-}
-
 export function starSize(words: number, backlinks: number): number {
   return 1 + 0.8 * Math.log2(1 + backlinks) + 0.4 * Math.log2(1 + words / 250);
 }
@@ -104,8 +114,7 @@ export function starSize(words: number, backlinks: number): number {
 export function swirl(p: Vec3, center: Vec3, t: number): Vec3 {
   const dx = p.x - center.x;
   const dz = p.z - center.z;
-  const d = Math.hypot(dx, p.y - center.y, dz);
-  const a = (t * SWIRL_SPEED) / (1 + d / SWIRL_FALLOFF);
+  const a = t * SWIRL_SPEED;
   const cos = Math.cos(a);
   const sin = Math.sin(a);
   return { x: center.x + dx * cos - dz * sin, y: p.y, z: center.z + dx * sin + dz * cos };
@@ -127,269 +136,269 @@ function resolveParents(areas: GalaxyArea[]): Map<string, string | null> {
   return parentOf;
 }
 
-type Shape = (d: Vec3) => Vec3;
-const sphere: Shape = (d) => d;
-
-export function brainShape(d: Vec3): Vec3 {
-  const side = d.x < 0 ? -1 : 1;
-  return {
-    x: side * BRAIN_FISSURE + d.x * BRAIN_WIDTH,
-    y: d.y * (d.y > 0 ? BRAIN_TOP : BRAIN_BOTTOM),
-    z: d.z * BRAIN_LENGTH,
-  };
-}
-
-function shellDirs(n: number, shape: Shape): Vec3[] {
-  return Array.from({ length: n }, (_, i) => shape(fibonacciSphere(i, n)));
-}
-
-interface ShellFit {
-  dirs: Vec3[];
-  extents: number[];
-  min: number;
-  clear?: number;
-  pack?: (i: number, j: number) => number;
-}
-
-const len = (v: Vec3) => Math.hypot(v.x, v.y, v.z);
-const sub = (a: Vec3, b: Vec3) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const scale = (v: Vec3, k: number) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
-
-function fitShell({ dirs, extents, min, clear = -Infinity, pack = () => PACKING }: ShellFit): number {
-  if (dirs.length === 0) return 0;
-  let r = min;
-  dirs.forEach((a, i) => {
-    r = Math.max(r, (clear + extents[i]) / len(a));
-    for (let j = i + 1; j < dirs.length; j++) r = Math.max(r, (pack(i, j) * (extents[i] + extents[j])) / len(sub(a, dirs[j])));
-  });
-  return r;
-}
-
-function arrange(kids: string[], dirs: Vec3[], shared: (a: string, b: string) => number): string[] {
-  const slots: (string | null)[] = dirs.map(() => null);
-  const remaining = kids.slice();
-  const placed: { name: string; dir: Vec3 }[] = [];
-  const pull = (name: string) => placed.reduce((sum, p) => sum + shared(name, p.name), 0);
-  while (remaining.length > 0) {
-    let pick = 0;
-    remaining.forEach((name, i) => {
-      if (pull(name) > pull(remaining[pick])) pick = i;
-    });
-    const name = remaining.splice(pick, 1)[0];
-    let slot = -1;
-    let best = Infinity;
-    slots.forEach((taken, i) => {
-      if (taken !== null) return;
-      const cost = placed.reduce((sum, p) => sum + shared(name, p.name) * len(sub(dirs[i], p.dir)), 0);
-      if (cost < best) {
-        best = cost;
-        slot = i;
-      }
-    });
-    slots[slot] = name;
-    placed.push({ name, dir: dirs[slot] });
-  }
-  return slots as string[];
-}
-
 export function yearOf(id: string): string {
   return /(\d{4})-\d{2}-\d{2}/.exec(id)?.[1] ?? UNDATED;
+}
+
+export function monthOf(id: string): string {
+  return /(\d{4}-\d{2})-\d{2}/.exec(id)?.[1] ?? UNDATED;
+}
+
+export function clusterLabel(name: string): string {
+  const month = /^\d{4}-(\d{2})$/.exec(name);
+  return month ? (MONTHS[Number(month[1]) - 1] ?? name) : name;
 }
 
 export const DAYS = "Days";
 export const UNDATED = "Undated";
 
-export function layoutGalaxy(
-  givenAreas: GalaxyArea[],
-  givenNotes: GalaxyNote[],
-): Galaxy {
+export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): Galaxy {
   const givenNames = new Set(givenAreas.map((a) => a.name));
   const isLooseDay = (n: GalaxyNote) => n.kind === "day" && n.anchor === null && !n.areas.some((a) => givenNames.has(a));
-  const dayNotes = new Set(givenNotes.filter(isLooseDay));
-  const years = [...new Set([...dayNotes].map((n) => yearOf(n.id)))].sort();
-  const synthetic = new Set(years.length > 0 ? [DAYS, ...years] : []);
+  const dayNotes = givenNotes.filter(isLooseDay);
+  const years = [...new Set(dayNotes.map((n) => yearOf(n.id)))].sort();
+  const months = [...new Set(dayNotes.map((n) => monthOf(n.id)).filter((m) => m !== UNDATED))].sort();
+  const synthetic = new Set(years.length > 0 ? [DAYS, ...years, ...months] : []);
   const areas: GalaxyArea[] = [
     ...givenAreas,
-    ...(years.length > 0 ? [{ name: DAYS, parent: null }, ...years.map((name) => ({ name, parent: DAYS }))] : []),
+    ...(years.length > 0
+      ? [
+          { name: DAYS, parent: null },
+          ...years.map((name) => ({ name, parent: DAYS })),
+          ...months.map((name) => ({ name, parent: name.slice(0, 4) })),
+        ]
+      : []),
   ];
-  const notes = givenNotes.map((n) => (dayNotes.has(n) ? { ...n, areas: [yearOf(n.id)] } : n));
 
   const parentOf = resolveParents(areas);
-  const areaNames = new Set(areas.map((a) => a.name));
-
-  const brainCount = notes.filter((n) => n.kind === "brain").length;
-  const core = brainCount === 0 ? 0 : Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(brainCount));
-  const days = core;
-  const sizeFor = (count: number) => Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(count));
-  const origin = { x: 0, y: 0, z: 0 };
-  const clusters = new Map<string, Cluster>();
-
-  const direct = new Map(areas.map((a) => [a.name, 0]));
-  for (const note of notes) {
-    if (note.kind !== "note" && note.kind !== "day") continue;
-    for (const name of new Set(note.areas)) if (direct.has(name)) direct.set(name, (direct.get(name) ?? 0) + 1);
-  }
-
+  const archivedSelf = new Set(areas.filter((a) => a.archived).map((a) => a.name));
+  const priorityOf = new Map(areas.map((a) => [a.name, a.priority ?? Infinity]));
+  const childrenOf = new Map<string | null, string[]>();
+  for (const [name, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), name]);
   const lineage = (name: string): string[] => {
     const chain: string[] = [];
     for (let n: string | null = name; n !== null && !chain.includes(n); n = parentOf.get(n) ?? null) chain.push(n);
     return chain;
   };
-  const subtreeCount = new Map<string, number>();
-  const sharedCount = new Map<string, number>();
-  const pairKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+  const rootOf = (name: string) => lineage(name).at(-1) ?? name;
+  const isArchived = (name: string) => lineage(name).some((n) => archivedSelf.has(n));
+
+  const asPlaced = (given: GalaxyNote): GalaxyNote => {
+    if (!isLooseDay(given)) return given;
+    const month = monthOf(given.id);
+    return { ...given, areas: [parentOf.has(month) ? month : yearOf(given.id)] };
+  };
+  const primaryOf = (note: GalaxyNote): string | null => {
+    if (note.anchor !== null && parentOf.has(note.anchor)) return note.anchor;
+    const known = [...new Set(note.areas)].filter((a) => parentOf.has(a));
+    return known.find((a) => !isArchived(a)) ?? known[0] ?? null;
+  };
+  const placed = (note: GalaxyNote) => note.kind === "note" || note.kind === "day";
+
+  const notes = givenNotes.map(asPlaced);
+  const times = notes
+    .filter(placed)
+    .map((n) => n.created ?? 0)
+    .sort((a, b) => a - b);
+  const ageOf = (created = 0) => {
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] <= created) lo = mid + 1;
+      else hi = mid;
+    }
+    return times.length <= 1 ? 0.5 : Math.min(1, (times.length - lo) / (times.length - 1));
+  };
+
+  const brainCount = notes.filter((n) => n.kind === "brain").length;
+  const core = brainCount === 0 ? 0 : Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(brainCount));
+  const inner = Math.max(core * CORE_GAP, MIN_CLUSTER_RADIUS);
+  const outer = Math.max(inner * DISC_MIN_SPAN, DISC_PER_SQRT_NOTE * Math.sqrt(times.length));
+  const halo = outer * HALO_GAP;
+  const radiusAt = (age: number) => Math.sqrt(inner ** 2 + (outer ** 2 - inner ** 2) * age);
+  const spiral = (angle: number, r: number) => angle + ARM_TWIST * Math.log(r / inner);
+  const warp = (theta: number, r: number) => WARP * outer * Math.sin(theta + 0.7) * (r / outer) ** 2;
+  const thickness = (r: number) =>
+    outer * (DISC_THICKNESS + BULGE_THICKNESS * Math.exp(-(r - inner) / (outer * BULGE_FALLOFF)));
+  const onDisc = (theta: number, r: number, y: number): Vec3 => ({ x: r * Math.sin(theta), y, z: r * Math.cos(theta) });
+  const origin = { x: 0, y: 0, z: 0 };
+
+  const direct = new Map<string, number>();
+  const subtree = new Map<string, number>();
   for (const note of notes) {
-    if (note.kind !== "note" && note.kind !== "day") continue;
-    const touched = [...new Set(note.areas.filter((n) => areaNames.has(n)).flatMap(lineage))];
-    touched.forEach((a, i) => {
-      subtreeCount.set(a, (subtreeCount.get(a) ?? 0) + 1);
-      for (let j = i + 1; j < touched.length; j++) {
-        const k = pairKey(a, touched[j]);
-        sharedCount.set(k, (sharedCount.get(k) ?? 0) + 1);
+    const primary = placed(note) ? primaryOf(note) : null;
+    if (primary === null) continue;
+    direct.set(primary, (direct.get(primary) ?? 0) + 1);
+    for (const a of lineage(primary)) subtree.set(a, (subtree.get(a) ?? 0) + 1);
+  }
+  const weightOf = (name: string) => Math.sqrt(Math.max(MIN_WEIGHT, subtree.get(name) ?? 0));
+
+  interface Lane {
+    lo: number;
+    hi: number;
+  }
+  const lanes = new Map<string, Lane>();
+  const ownLanes = new Map<string, Lane>();
+  const splitLane = (name: string, lane: Lane) => {
+    lanes.set(name, lane);
+    const kids = childrenOf.get(name) ?? [];
+    if (synthetic.has(name) || kids.length === 0) {
+      ownLanes.set(name, lane);
+      for (const kid of kids) splitLane(kid, lane);
+      return;
+    }
+    const ordered = kids
+      .slice()
+      .sort((a, b) => (priorityOf.get(a) ?? Infinity) - (priorityOf.get(b) ?? Infinity) || weightOf(b) - weightOf(a) || a.localeCompare(b));
+    const left = ordered.filter((_, i) => i % 2 === 1).reverse();
+    const right = ordered.filter((_, i) => i % 2 === 0);
+    const slots: (string | null)[] = [...left, null, ...right];
+    const weights = slots.map((slot) => (slot === null ? Math.sqrt(direct.get(name) ?? 0) : weightOf(slot)));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    let at = lane.lo;
+    slots.forEach((slot, i) => {
+      const w = ((lane.hi - lane.lo) * weights[i]) / sum;
+      if (slot === null) ownLanes.set(name, { lo: at, hi: at + w });
+      else {
+        const pad = (w * (1 - LANE_FILL)) / 2;
+        splitLane(slot, { lo: at + pad, hi: at + w - pad });
       }
+      at += w;
     });
+  };
+  const liveRoots = (childrenOf.get(null) ?? [])
+    .filter((n) => !archivedSelf.has(n))
+    .sort((a, b) => (priorityOf.get(a) ?? Infinity) - (priorityOf.get(b) ?? Infinity) || a.localeCompare(b));
+  const areaRoots = liveRoots.filter((n) => !synthetic.has(n));
+  const typicalArm = areaRoots.length > 0 ? areaRoots.reduce((sum, n) => sum + weightOf(n), 0) / areaRoots.length : 1;
+  const armWeight = (root: string) => (synthetic.has(root) ? typicalArm : weightOf(root));
+  const totalWeight = liveRoots.reduce((sum, n) => sum + armWeight(n), 0) || 1;
+  let start = 0;
+  for (const root of liveRoots) {
+    const w = (2 * Math.PI * armWeight(root)) / totalWeight;
+    const drift = (seededRandom(hashSeed(`arm:${root}`))() * 2 - 1) * ARM_DRIFT * ((w * (1 - ARM_FILL)) / 2);
+    const mid = start + w / 2 + drift;
+    splitLane(root, { lo: mid - (w * ARM_FILL) / 2, hi: mid + (w * ARM_FILL) / 2 });
+    start += w;
   }
-  const shared = (a: string, b: string) => sharedCount.get(pairKey(a, b)) ?? 0;
-  const share = (a: string, b: string) =>
-    Math.min(1, shared(a, b) / Math.max(1, Math.min(subtreeCount.get(a) ?? 0, subtreeCount.get(b) ?? 0)));
+  const haloAngle = (root: string) => seededRandom(hashSeed(`halo:${root}`))() * 2 * Math.PI;
 
-  const childrenOf = new Map<string | null, string[]>();
-  for (const [name, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), name]);
-
-  const radiusOf = (name: string) => sizeFor(direct.get(name) ?? 0);
-
-  const kidsOf = (parent: string | null) =>
-    (childrenOf.get(parent) ?? []).slice().sort((a, b) => extentOf(b) - extentOf(a) || a.localeCompare(b));
-  const shellFor = (kids: string[], shape: Shape, min: number, clear?: number) => {
-    const dirs = shellDirs(kids.length, shape);
-    const order = arrange(kids, dirs, shared);
-    const r = fitShell({
-      dirs,
-      extents: order.map(extentOf),
-      min,
-      clear,
-      pack: (i, j) => PACKING * (1 - AFFINITY_PULL * share(order[i], order[j])),
-    });
-    return { order, dirs, r };
-  };
-  const extents = new Map<string, number>();
-  const extentOf = (name: string): number => {
-    const cached = extents.get(name);
-    if (cached !== undefined) return cached;
-    const kids = kidsOf(name);
-    const own = radiusOf(name);
-    const extent = kids.length === 0 ? own : Math.max(own, shellFor(kids, sphere, own).r + Math.max(...kids.map(extentOf)));
-    extents.set(name, extent);
-    return extent;
-  };
-
-  const archivedSelf = new Set(areas.filter((a) => a.archived).map((a) => a.name));
-  const place = (
-    kids: string[],
-    parent: string | null,
-    center: Vec3,
-    min: number,
-    depth: number,
-    root: string | null,
-    shape: Shape = sphere,
-    clear?: number,
-  ) => {
-    const { order, dirs, r: shell } = shellFor(kids, shape, min, clear);
-    order.forEach((name, i) => {
-      const dir = dirs[i];
-      const c: Cluster = {
-        name,
-        parent,
-        root: root ?? name,
-        depth,
-        radius: radiusOf(name),
-        extent: extentOf(name),
-        archived: archivedSelf.has(name) || (parent !== null && (clusters.get(parent)?.archived ?? false)),
-        folder: synthetic.has(name),
-        x: center.x + dir.x * shell,
-        y: center.y + dir.y * shell,
-        z: center.z + dir.z * shell,
-      };
-      clusters.set(name, c);
-      place(kidsOf(name), name, c, c.radius, depth + 1, root ?? name);
-    });
-  };
-  const liveRoots = kidsOf(null).filter((n) => !archivedSelf.has(n));
-  const archivedRoots = kidsOf(null).filter((n) => archivedSelf.has(n));
-  place(liveRoots, null, origin, 0, 0, null, brainShape, days * CORE_GAP);
-
-  const reach = () => {
-    let r = days * CORE_GAP;
-    for (const c of clusters.values()) r = Math.max(r, Math.hypot(c.x, c.y, c.z) + c.extent);
-    return r;
-  };
-  if (archivedRoots.length > 0) {
-    place(archivedRoots, null, origin, 0, 0, null, brainShape, reach() * ARCHIVE_GAP);
+  const agesOf = new Map<string, number[]>();
+  for (const note of notes) {
+    const primary = placed(note) ? primaryOf(note) : null;
+    if (primary === null) continue;
+    for (const a of lineage(primary)) agesOf.set(a, [...(agesOf.get(a) ?? []), ageOf(note.created)]);
   }
-  const extent = reach();
-  const ring = extent * RING_GAP + MIN_CLUSTER_RADIUS;
+  const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+
+  const clusters = new Map<string, Cluster>();
+  for (const area of areas) {
+    const name = area.name;
+    if (clusters.has(name)) continue;
+    const root = rootOf(name);
+    const lane = lanes.get(name);
+    const base = {
+      name,
+      parent: parentOf.get(name) ?? null,
+      root,
+      depth: lineage(name).length - 1,
+      archived: isArchived(name),
+      folder: synthetic.has(name),
+    };
+    if (!lane) {
+      const angle = haloAngle(root);
+      clusters.set(name, { ...base, angle, radius: MIN_CLUSTER_RADIUS, extent: MIN_CLUSTER_RADIUS, ...onDisc(angle, halo, 0) });
+      continue;
+    }
+    const ages = (agesOf.get(name) ?? []).slice().sort((a, b) => a - b);
+    const r = radiusAt(ages.length > 0 ? quantile(ages, 0.5) : 0.5);
+    const angle = (lane.lo + lane.hi) / 2;
+    const theta = spiral(angle, r);
+    const width = Math.max(MIN_CLUSTER_RADIUS, (r * (lane.hi - lane.lo)) / 2);
+    const span = ages.length > 0 ? (radiusAt(quantile(ages, 0.9)) - radiusAt(quantile(ages, 0.1))) / 2 : 0;
+    clusters.set(name, { ...base, angle, radius: width, extent: Math.max(width, span), ...onDisc(theta, r, warp(theta, r)) });
+  }
 
   const starFor = (given: GalaxyNote): Star => {
-    const day = isLooseDay(given);
-    const note = day ? { ...given, areas: [yearOf(given.id)] } : given;
+    const note = asPlaced(given);
     const rand = seededRandom(hashSeed(note.id));
     const size = starSize(note.words, note.backlinks);
     if (note.kind === "north") {
       return { id: note.id, kind: "north", area: null, archived: false, size: Math.max(size, NORTH_STAR_SIZE), center: origin, ...origin };
     }
     if (note.kind === "brain") {
-      const dir = { x: gaussian(rand), y: gaussian(rand), z: gaussian(rand) };
-      const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
-      const dist = core * (0.6 + 0.4 * rand());
-      return {
-        id: note.id,
-        kind: "brain",
-        area: null,
-        archived: false,
-        size,
-        center: origin,
-        x: (dir.x / len) * dist,
-        y: (dir.y / len) * dist,
-        z: (dir.z / len) * dist,
-      };
+      const dir = { x: gaussian(rand), y: gaussian(rand) * BRAIN_FLATTEN, z: gaussian(rand) };
+      const k = (core * (0.6 + 0.4 * rand())) / (Math.hypot(dir.x, dir.y, dir.z) || 1);
+      return { id: note.id, kind: "brain", area: null, archived: false, size, center: origin, x: dir.x * k, y: dir.y * k, z: dir.z * k };
     }
+    const kind = isLooseDay(given) ? "day" : "note";
     const anchor = note.anchor !== null ? clusters.get(note.anchor) : undefined;
     if (anchor) {
-      const center = { x: anchor.x, y: anchor.y, z: anchor.z };
-      return { id: note.id, kind: "note", area: anchor.name, archived: anchor.archived, size, center, ...center };
+      return { id: note.id, kind: "note", area: anchor.name, archived: anchor.archived, size, center: origin, x: anchor.x, y: anchor.y, z: anchor.z };
     }
-
-    const all = [...new Set(note.areas)].flatMap((n) => clusters.get(n) ?? []);
-    const live = all.filter((c) => !c.archived);
-    const known = live.length > 0 ? live : all;
-    if (known.length === 0) {
-      const dir = { x: gaussian(rand), y: gaussian(rand), z: gaussian(rand) };
-      const dist = ring * (1 + RING_THICKNESS * rand()) / (len(dir) || 1);
-      return { id: note.id, kind: "note", area: null, archived: true, size, center: origin, ...scale(dir, dist) };
+    const primary = primaryOf(note);
+    const lane = primary !== null ? (ownLanes.get(primary) ?? lanes.get(primary)) : undefined;
+    if (primary === null || !lane) {
+      const archivedRoot = primary !== null;
+      const theta = archivedRoot ? haloAngle(rootOf(primary)) + gaussian(rand) * ARCHIVE_SPREAD : rand() * 2 * Math.PI;
+      const r = halo * (1 + HALO_THICKNESS * rand());
+      return {
+        id: note.id,
+        kind: archivedRoot ? kind : "note",
+        area: primary,
+        archived: true,
+        size,
+        center: origin,
+        ...onDisc(theta, r, gaussian(rand) * outer * HALO_HEIGHT),
+      };
     }
-
-    const mean = (k: "x" | "y" | "z" | "radius") => known.reduce((s, c) => s + c[k], 0) / known.length;
-    const center = { x: mean("x"), y: mean("y"), z: mean("z") };
-    const sigma = mean("radius") * STAR_SPREAD;
+    const r = Math.max(inner, radiusAt(ageOf(note.created)) + gaussian(rand) * RADIAL_JITTER * outer);
+    const theta = spiral((lane.lo + lane.hi) / 2 + gaussian(rand) * LANE_SPREAD * (lane.hi - lane.lo), r);
     return {
       id: note.id,
-      kind: day ? "day" : "note",
-      area: known[0].name,
-      archived: known[0].archived,
+      kind,
+      area: primary,
+      archived: isArchived(primary),
       size,
-      center,
-      x: center.x + gaussian(rand) * sigma,
-      y: center.y + gaussian(rand) * sigma,
-      z: center.z + gaussian(rand) * sigma,
+      center: origin,
+      ...onDisc(theta, r, gaussian(rand) * thickness(r) + warp(theta, r)),
     };
   };
 
+  const stars = givenNotes.map(starFor);
+  const bridges: Bridge[] = [];
+  notes.forEach((note, i) => {
+    const star = stars[i];
+    if (note.anchor !== null || star.area === null || star.archived || !placed(note)) return;
+    const r = Math.hypot(star.x, star.z);
+    const from = Math.atan2(star.x, star.z);
+    const skip = new Set(lineage(star.area));
+    for (const other of new Set(note.areas)) {
+      const lane = lanes.get(other);
+      if (!lane || skip.has(other) || isArchived(other)) continue;
+      const own = ownLanes.get(other) ?? lane;
+      const to = spiral((own.lo + own.hi) / 2, r);
+      const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+      const steps = Math.max(2, Math.ceil(Math.abs(delta) / BRIDGE_STEP));
+      const endY = warp(to, r);
+      bridges.push({
+        star: i,
+        points: Array.from({ length: steps + 1 }, (_, k) => {
+          const t = k / steps;
+          return onDisc(from + delta * t, r, star.y + (endY - star.y) * t);
+        }),
+      });
+    }
+  });
+
   return {
     core,
-    days,
+    days: core,
     clusters: [...clusters.values()],
-    stars: givenNotes.map(starFor),
-    radius: ring * (1 + RING_THICKNESS),
+    stars,
+    bridges,
+    radius: halo * (1 + HALO_THICKNESS),
     starFor,
   };
 }
