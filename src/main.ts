@@ -1,6 +1,7 @@
 import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
+import { registerGalaxyRoutes } from './galaxy-server';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
@@ -93,6 +94,7 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
+    registerGalaxyRoutes(this);
 
     // Register the someday maybe view
     this.registerView(

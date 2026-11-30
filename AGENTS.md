@@ -11,7 +11,8 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm install` | Installs all deps. Use `npm ci` for reproducible installs (CI does). |
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
-| `npm run build` | `npm run check` then a minified production bundle. This is the gate before committing. |
+| `npm run dev:web` | Same, for the WebXR galaxy page (`vite.web.config.ts` → `build/galaxy.js`). Run alongside `dev` when touching the galaxy. |
+| `npm run build` | `npm run check`, then minified production bundles of the plugin and the galaxy page. This is the gate before committing. |
 | `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts` and `scripts/check-month-grid.ts`, assert-based checks of the area graph and galaxy layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
@@ -178,6 +179,46 @@ Wallpapers image and paint the window the galaxy's background colour. A faint se
 sphere that follows the camera, so it never comes closer and can't be picked.
 The layout is computed once, when the
 view opens.
+
+### Galaxy in WebXR
+
+The galaxy is split so both surfaces share one structure and UX:
+
+```
+src/area-galaxy.ts          layout (pure, tested)
+src/area-galaxy-data.ts     Obsidian → GalaxyData JSON (areas, notes, link pairs)
+src/area-galaxy-scene.ts    three scene, shaders, colours, focus/drill-down, archived toggle, describe()
+src/area-galaxy-view.ts     Obsidian shell: OrbitControls, DOM labels + spreadLabels, hover, Escape
+src/galaxy-web.ts           WebXR shell: VRButton, sprite labels faded by depth, pinch input
+src/galaxy-server.ts        Local REST API routes
+```
+
+Change look or behaviour in the scene module and both shells follow; only
+camera, input, and label rendering live in a shell. `galaxy-web.ts` is a
+separate bundle — never import it from plugin code, it runs on import.
+
+`galaxy-server.ts` registers routes through Local REST API's extension API:
+`/obsidian-dynamic-widget/galaxy` (page) and `galaxy.js` are public, and
+`galaxy/data` needs the API key. The page takes the key once from
+`#key=…` or a form and keeps it in `localStorage`. Pinching a star selects it,
+pinching it again opens the note on the Mac (`POST /open/…`), pinching a label
+drills in, pinching empty space goes back, a one-hand pinch-drag rotates
+(around the point in front of you, so a focused area stays put), and two hands
+scale and rotate. The galaxy spins slowly (`SPIN`) except while a hand is
+pinching or a flight is running. Every gesture and the spin pivot on `home.position`, the
+focus point in front of you, so zooming and rotating never move what you're
+looking at; only drilling in or going back changes what sits there.
+visionOS gives no gaze hover, so selection does the job hover does on desktop.
+
+WebXR needs HTTPS, so the headset reaches it through `tailscale serve`, with
+only these two paths exposed on the tailnet:
+
+```bash
+tailscale serve --bg --set-path /obsidian-dynamic-widget http://127.0.0.1:27123/obsidian-dynamic-widget
+tailscale serve --bg --set-path /open http://127.0.0.1:27123/open
+```
+
+Requires Local REST API's non-encrypted server (port 27123) to be enabled.
 
 ## Folder triage
 

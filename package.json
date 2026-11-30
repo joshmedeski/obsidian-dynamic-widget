@@ -3,9 +3,10 @@
   "private": true,
   "scripts": {
     "dev": "vite build --watch --mode development",
-    "build": "npm run check && vite build --mode production",
+    "build": "npm run check && vite build --mode production && vite build -c vite.web.config.ts --mode production",
     "check": "tsc -noEmit -skipLibCheck",
-    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-area-galaxy.ts && node --no-warnings scripts/check-month-grid.ts"
+    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-area-galaxy.ts && node --no-warnings scripts/check-month-grid.ts",
+    "dev:web": "vite build -c vite.web.config.ts --watch --mode development"
   },
   "devDependencies": {
     "@types/d3-force": "^3.0.10",

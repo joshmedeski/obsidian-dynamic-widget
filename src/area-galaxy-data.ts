@@ -1,0 +1,76 @@
+import type { App, TFile } from "obsidian";
+import type { GalaxyNote } from "./area-galaxy";
+import type { GalaxyData } from "./area-galaxy-scene";
+import { areasOf, getAllAreaFiles } from "./areas-hierarchy";
+import { isValidHex } from "./utils";
+
+const NORTH_STAR_PATH = "Brain/North Star.md";
+const BRAIN_FOLDER = "Brain/";
+const DAYS_FOLDER = "Days/";
+const ARCHIVES_FOLDER = "Archives/";
+const ASSETS_FOLDER = "Assets/";
+
+function archivedAreaFiles(app: App, live: Set<string>): TFile[] {
+  return app.vault
+    .getMarkdownFiles()
+    .filter((f) => f.path.startsWith(ARCHIVES_FOLDER) && f.path.split("/").length === 2)
+    .filter((f) => app.metadataCache.getFileCache(f)?.frontmatter?.type === "area")
+    .filter((f) => !live.has(f.basename));
+}
+
+function kindOf(path: string): GalaxyNote["kind"] {
+  if (path === NORTH_STAR_PATH) return "north";
+  if (path.startsWith(BRAIN_FOLDER)) return "brain";
+  if (path.startsWith(DAYS_FOLDER)) return "day";
+  return "note";
+}
+
+export function collectGalaxyData(app: App): GalaxyData {
+  const liveFiles = getAllAreaFiles(app);
+  const archivedFiles = archivedAreaFiles(app, new Set(liveFiles.map((f) => f.basename)));
+  const archived = new Set(archivedFiles.map((f) => f.basename));
+  const areaFiles = [...liveFiles, ...archivedFiles];
+  const anchorPaths = new Set(areaFiles.map((f) => f.path));
+  const files = app.vault.getMarkdownFiles().filter((f) => !f.path.startsWith(ASSETS_FOLDER));
+  const { resolvedLinks } = app.metadataCache;
+
+  const backlinks = new Map<string, number>();
+  for (const source of Object.keys(resolvedLinks)) {
+    for (const target of Object.keys(resolvedLinks[source])) backlinks.set(target, (backlinks.get(target) ?? 0) + 1);
+  }
+
+  const indexOf = new Map(files.map((f, i) => [f.path, i]));
+  const links: [number, number][] = [];
+  for (const source of Object.keys(resolvedLinks)) {
+    const a = indexOf.get(source);
+    if (a === undefined) continue;
+    for (const target of Object.keys(resolvedLinks[source])) {
+      const b = indexOf.get(target);
+      if (b !== undefined && b !== a) links.push([a, b]);
+    }
+  }
+
+  return {
+    areas: areaFiles.map((file) => {
+      const color = app.metadataCache.getFileCache(file)?.frontmatter?.color;
+      return {
+        name: file.basename,
+        parent: areasOf(app, file)[0] ?? null,
+        archived: archived.has(file.basename),
+        color: isValidHex(color) ? color.trim() : null,
+        path: file.path,
+      };
+    }),
+    notes: files.map((file) => ({
+      id: file.path,
+      title: file.basename,
+      kind: kindOf(file.path),
+      folder: file.path.includes("/") ? file.path.split("/")[0] : null,
+      areas: areasOf(app, file),
+      anchor: anchorPaths.has(file.path) ? file.basename : null,
+      words: file.stat.size / 6,
+      backlinks: backlinks.get(file.path) ?? 0,
+    })),
+    links,
+  };
+}

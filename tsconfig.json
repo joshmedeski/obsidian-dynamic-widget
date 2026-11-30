@@ -15,5 +15,5 @@
     "paths": { "@/*": ["src/*"] },
     "lib": ["DOM", "DOM.Iterable", "ES5", "ES6", "ES7"]
   },
-  "include": ["src/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "vite.config.ts", "vite.web.config.ts"]
 }
