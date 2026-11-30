@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DAYS, type GalaxyNote, UNDATED, clusterLabel, layoutGalaxy, liftLightness, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
+import { DAYS, type GalaxyNote, UNDATED, clusterLabel, layoutGalaxy, liftLightness, parseMet, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
 import { CONTROLS, createTrail } from "../src/galaxy-nav.ts";
 
 const note = (id: string, areas: string[], extra: Partial<GalaxyNote> = {}): GalaxyNote => ({
@@ -245,6 +245,23 @@ assert.equal(loose.rank, 1, "halo stars rank last");
 }
 assert.equal(galaxy.dust.length, 12 * galaxy.clusters.filter((c) => c.depth === 0 && !c.archived).length, "dust lanes fill every gap between arms");
 for (const d of galaxy.dust) assert.ok(flat(d) <= galaxy.radius && d.size > 0);
+
+assert.equal(parseMet(2015), Date.UTC(2015, 0, 1), "a bare year works (YAML reads it as a number)");
+assert.equal(parseMet("2015-06"), Date.UTC(2015, 5, 1), "year and month work");
+assert.equal(parseMet(" 2015-06-12 "), Date.UTC(2015, 5, 12), "a full date works");
+assert.equal(parseMet("sometime"), undefined, "anything else is ignored");
+assert.equal(parseMet(undefined), undefined);
+{
+  const people = Array.from({ length: 30 }, (_, i) =>
+    note(`Relationships/p${i}.md`, ["Pals"], { person: true, backlinks: 500 + i, ...(i < 10 ? { met: Date.UTC(2000 + i, 0, 1) } : {}) }),
+  );
+  const g = layoutGalaxy([{ name: "Pals", parent: null }], [...people, ...many("pal", ["Pals"], 30)]);
+  const at = (id: string) => g.stars.find((x) => x.id === id) as (typeof g.stars)[number];
+  const unknown = people.slice(10).map((p) => at(p.id).rank).sort((a, b) => a - b);
+  assert.ok(unknown[0] < 0.2 && unknown.at(-1)! > 0.8, "people with no met date spread along the whole arm, not at the core");
+  assert.ok(at("Relationships/p9.md").rank < at("Relationships/p0.md").rank, "people met more recently sit nearer the core");
+  assert.ok(at("pal29.md").rank === 0, "ordinary notes still sink by links, unaffected by heavier people");
+}
 
 console.log("area-galaxy disc: ok");
 

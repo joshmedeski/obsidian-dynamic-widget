@@ -167,7 +167,13 @@ flat:
   ties never stack), and a note's rank within its arm (`Star.rank`, 0 at the
   core end, 1 at the tip) maps to radius by area (`√`), so every arm runs the
   full length and the disc has an even density; the core stays clear out to
-  `CORE_GAP` brain cores. Creation dates aren't used at all: file `ctime`
+  `CORE_GAP` brain cores. People (`Relationships/`) are the most linked notes,
+  so they don't use gravity, or they'd pile up around the North Star: within
+  each arm they rank separately, by the vault's `met_on:` frontmatter date (`parseMet`
+  takes `2015`, `2015-06` or `2015-06-12`; most recently met nearest the
+  core, longest friendships at the tip) or, without one, at an even seeded
+  spread. Each group (notes, met people, other people, days) spans the arm on
+  its own, so they interleave. Creation dates aren't used at all: file `ctime`
   resets whenever a tool rewrites a note, so it can't be trusted. All of this
   is in-memory metadata, sorted once when the galaxy opens.
 - **Days is an arm too**, but it isn't split angularly: its synthetic year and
@@ -230,6 +236,14 @@ On top of the layout:
   already in place.
 - **Recent edits glow**: a star modified in the last few days (`stat.mtime`,
   `RECENT_DAYS`) is bigger, brighter and twinkles faster, wherever it sits.
+- **Per-star variety**: every note star gets a fixed, seeded shift of its
+  area colour in sRGB HSL (`HUE_JITTER`, `SATURATION_JITTER`,
+  `LIGHTNESS_JITTER`; three's default linear HSL makes shifts look uneven),
+  its own base brightness (`BRIGHTNESS_JITTER`, from its phase, independent
+  of twinkle) and drawn size (`SIZE_JITTER`; picking still uses the layout
+  size), so an arm is many related greens rather than one. `LIGHTEN` (0.3)
+  and the white-hot point centre (`HOT_CORE`) are kept low, because tiny
+  points show mostly their centre and whitening it hides the colour.
 - **Warm core, cool rim**: note colours are tinted toward `WARM` near the
   core end of an arm and `COOL` at the tip (`TINT`, by rank), over their area
   colour.
@@ -286,7 +300,22 @@ placed on a seeded sample of that area's stars, tinted with the area colour,
 sized from its lane width (`radius`), and textured from a noise atlas built once in JS. They
 use the same `place()` swirl as the stars, fade out as you get close
 (`CLOUD_NEAR_FADE`), and isolation shows only the isolated area's root.
-`CLOUD_OPACITY` is the main knob.
+`CLOUD_OPACITY` is the main knob. Under them a disc layer of `DISC_CLOUDS`
+large, faint quads (`DISC_CLOUD_SIZE`, `DISC_OPACITY`) sits on a seeded
+sample of all arm stars, tinted from `DISC_WARM` at an arm's core end to
+`DISC_COOL` at its tip, so the galaxy reads as one glowing disc with arms in
+it rather than separate bands; it hides while isolating. Each disc cloud
+also takes `DISC_AREA_TINT` of its star's area colour, and `KNOT_SHARE` of
+them are pink star-forming knots (`KNOT_COLOR`). Beneath everything, two flat
+radial gradients lie in the disc plane (so they foreshorten with the tilt,
+unlike billboards): a warm yellow bulge around the North Star (`BULGE_CORES`,
+`BULGE_OPACITY`, under the brighter billboard `coreGlow`) and an underglow
+across the whole disc, amber at the centre fading through blue to nothing at
+the rim (`UNDERGLOW_SPAN`, `UNDERGLOW_OPACITY`). A field of `CORE_CLOUDS` warm, textured
+quads fills the inner galaxy out to `CORE_CLOUD_REACH` brain cores,
+overlapping the inner ends of the arms, so the bulge has texture rather than
+only a gradient. Arms fill
+`ARM_FILL` of their wedge, so the gaps (and the dust in them) stay narrow.
 The layout is computed once, when the
 view opens.
 

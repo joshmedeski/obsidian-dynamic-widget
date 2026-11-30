@@ -4,9 +4,14 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  DoubleSide,
   Group,
   LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
   Points,
+  SRGBColorSpace,
   ShaderMaterial,
   Sprite,
   SpriteMaterial,
@@ -52,12 +57,23 @@ const HALO_COLOR = "#a9b1c6";
 const SKY_STARS = 3000;
 const SKY_TINTS = ["#ffffff", "#cdd9ff", "#ffe9c9", "#d9e4ff"];
 const MIN_POINT_PX = 3;
-const LIGHTEN = 0.45;
+const LIGHTEN = 0.3;
+const HUE_JITTER = 0.08;
+const SATURATION_JITTER = 0.6;
+const LIGHTNESS_JITTER = 0.12;
+const BRIGHTNESS_JITTER = 0.45;
+const SIZE_JITTER = 0.35;
+const HOT_CORE = 0.35;
 const ARCHIVE_GREY = "#8a90a0";
 const ARCHIVE_FADE = 0.6;
 const ARCHIVE_BRIGHTNESS = 0.5;
 const NORTH_SPRITE_SCALE = 4;
-const CORE_GLOW_CORES = 5;
+const CORE_GLOW_CORES = 7;
+const BULGE_CORES = 34;
+const BULGE_COLOR = "255, 205, 130";
+const BULGE_OPACITY = 0.55;
+const UNDERGLOW_SPAN = 1.6;
+const UNDERGLOW_OPACITY = 0.14;
 const CORE_GLOW_COLOR = "255, 214, 160";
 const BRIDGE_OPACITY = 0.18;
 const PERSON_MIN_BACKLINKS = 25;
@@ -142,7 +158,7 @@ void main() {
   vArea = aArea;
   vPhase = aPhase;
   vKind = aKind;
-  vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : 0.75 + 0.25 * sin(uTime * 1.7 + aPhase);
+  vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : (0.75 + 0.25 * sin(uTime * 1.7 + aPhase)) * (${f(1 - BRIGHTNESS_JITTER)} + ${f(2 * BRIGHTNESS_JITTER)} * fract(aPhase * 7.31));
   vBright = mix(vBright, 1.35 + 0.35 * sin(uTime * 4.0 + aPhase), aRecent * (1.0 - aDim));
   vBright = mix(vBright * (1.0 - ${f(1 - SPOT_DIM)} * uSpot), 1.0, spot) * reveal;
 }
@@ -202,7 +218,7 @@ void main() {
     alpha = pow(smoothstep(0.5, 0.0, rc), 1.2);
   }
   if (alpha < 0.01) discard;
-  vec3 hot = mix(vColor, vec3(1.0), smoothstep(0.22, 0.0, rc) * 0.7);
+  vec3 hot = mix(vColor, vec3(1.0), smoothstep(0.22, 0.0, rc) * ${f(HOT_CORE)});
   gl_FragColor = vec4(hot * vBright, alpha);
 }
 `;
@@ -343,12 +359,24 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     ...data.notes.filter((note) => note.person).map((note) => note.backlinks),
   );
   const color = new Color();
+  const hsl = { h: 0, s: 0, l: 0 };
   const white = new Color(1, 1, 1);
   const grey = new Color(ARCHIVE_GREY);
   const writeStar = (star: Star, i: number) => {
     positions.set([star.x, star.y, star.z], i * 3);
     centers.set([star.center.x, star.center.y, star.center.z], i * 3);
     color.setStyle(starColor(star));
+    if (!star.archived && (star.kind === "note" || star.kind === "day")) {
+      const jitter = seededRandom(hashSeed(`hue:${star.id}`));
+      const spread = () => jitter() * 2 - 1;
+      color.getHSL(hsl, SRGBColorSpace);
+      color.setHSL(
+        (hsl.h + spread() * HUE_JITTER + 1) % 1,
+        Math.min(1, Math.max(0, hsl.s * (1 + spread() * SATURATION_JITTER))),
+        Math.min(1, Math.max(0, hsl.l + spread() * LIGHTNESS_JITTER)),
+        SRGBColorSpace,
+      );
+    }
     const note = data.notes[i];
     const isArea = note.anchor !== null && star.area === note.anchor;
     if (star.archived) color.lerp(grey, ARCHIVE_FADE);
@@ -362,7 +390,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     areaRings[i] = isArea ? 1 + Math.min(MAX_MOONS, childCount.get(note.anchor ?? "") ?? 0) : 0;
     dims[i] = star.archived ? 1 : 0;
     colors.set([color.r, color.g, color.b], i * 3);
-    sizes[i] = star.size;
+    const isNote = !star.archived && (star.kind === "note" || star.kind === "day");
+    sizes[i] = isNote ? star.size * (1 + (seededRandom(hashSeed(`size:${star.id}`))() * 2 - 1) * SIZE_JITTER) : star.size;
     phases[i] = (hashSeed(star.id) % 6283) / 1000;
     kinds[i] = KIND_CODE[star.kind];
     halos[i] =
@@ -490,28 +519,69 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   bridgeLines.frustumCulled = false;
 
 
-  const coreGlow = (() => {
+  const gradient = (stops: [number, string][]) => {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 256;
+    canvas.width = canvas.height = 512;
     const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-    g.addColorStop(0, `rgba(${CORE_GLOW_COLOR}, 0.9)`);
-    g.addColorStop(0.12, `rgba(${CORE_GLOW_COLOR}, 0.55)`);
-    g.addColorStop(0.4, `rgba(${CORE_GLOW_COLOR}, 0.15)`);
-    g.addColorStop(1, `rgba(${CORE_GLOW_COLOR}, 0)`);
+    const g = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+    for (const [at, color] of stops) g.addColorStop(at, color);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
-    const sprite = new Sprite(
-      new SpriteMaterial({ map: new CanvasTexture(canvas), blending: AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }),
-    );
-    sprite.scale.setScalar((galaxy.core || galaxy.radius * 0.05) * CORE_GLOW_CORES);
-    sprite.renderOrder = -0.5;
-    return sprite;
-  })();
+    ctx.fillRect(0, 0, 512, 512);
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+  };
+  const glowMaterial = (stops: [number, string][]) => ({
+    map: gradient(stops),
+    blending: AdditiveBlending,
+    depthWrite: false,
+    depthTest: false,
+    transparent: true,
+  });
+  const coreGlow = new Sprite(
+    new SpriteMaterial(
+      glowMaterial([
+        [0, `rgba(${CORE_GLOW_COLOR}, 0.9)`],
+        [0.12, `rgba(${CORE_GLOW_COLOR}, 0.55)`],
+        [0.4, `rgba(${CORE_GLOW_COLOR}, 0.15)`],
+        [1, `rgba(${CORE_GLOW_COLOR}, 0)`],
+      ]),
+    ),
+  );
+  coreGlow.scale.setScalar((galaxy.core || galaxy.radius * 0.05) * CORE_GLOW_CORES);
+  coreGlow.renderOrder = -0.5;
+  const flatGlow = (diameter: number, stops: [number, string][], order: number) => {
+    const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ ...glowMaterial(stops), side: DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.scale.setScalar(diameter);
+    mesh.renderOrder = order;
+    return mesh;
+  };
+  const bulge = flatGlow(
+    (galaxy.core || galaxy.radius * 0.05) * BULGE_CORES,
+    [
+      [0, `rgba(${BULGE_COLOR}, ${BULGE_OPACITY})`],
+      [0.25, `rgba(${BULGE_COLOR}, ${BULGE_OPACITY * 0.7})`],
+      [0.6, `rgba(${BULGE_COLOR}, ${BULGE_OPACITY * 0.25})`],
+      [1, `rgba(${BULGE_COLOR}, 0)`],
+    ],
+    -0.65,
+  );
+  const underglow = flatGlow(
+    galaxy.radius * UNDERGLOW_SPAN,
+    [
+      [0, `rgba(255, 200, 130, ${UNDERGLOW_OPACITY})`],
+      [0.3, `rgba(220, 160, 120, ${UNDERGLOW_OPACITY * 0.6})`],
+      [0.55, `rgba(110, 140, 255, ${UNDERGLOW_OPACITY * 0.5})`],
+      [0.8, `rgba(90, 110, 230, ${UNDERGLOW_OPACITY * 0.25})`],
+      [1, "rgba(80, 100, 220, 0)"],
+    ],
+    -0.7,
+  );
 
   const root = new Group();
   const clouds = createClouds(galaxy, colorOf, PLACE_GLSL, uniforms);
-  root.add(coreGlow, clouds.mesh, bridgeLines, points, constellation, linkLines, clouds.dust);
+  root.add(underglow, bulge, coreGlow, clouds.mesh, bridgeLines, points, constellation, linkLines, clouds.dust);
 
   const neighbours: number[][] = galaxy.stars.map(() => []);
   for (const [a, b] of data.links) {
@@ -574,6 +644,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     hiddenAttribute.needsUpdate = true;
     constellation.visible = isolated === null && !northHidden;
     coreGlow.visible = isolated === null && !northHidden;
+    bulge.visible = isolated === null && !northHidden;
+    underglow.visible = isolated === null;
     clouds.showOnly(isolated?.root ?? null);
     highlight(null);
   };
@@ -728,8 +800,12 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     dispose() {
       nebula.dispose();
       clouds.dispose();
-      coreGlow.material.map?.dispose();
-      coreGlow.material.dispose();
+      for (const glow of [coreGlow, bulge, underglow]) {
+        glow.material.map?.dispose();
+        glow.material.dispose();
+      }
+      bulge.geometry.dispose();
+      underglow.geometry.dispose();
       for (const obj of [sky, points, constellation, linkLines, bridgeLines]) {
         obj.geometry.dispose();
         (obj.material as ShaderMaterial).dispose();

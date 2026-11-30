@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   Color,
   DataTexture,
+  Group,
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
@@ -15,13 +16,28 @@ import {
 } from "three";
 import { type Galaxy, type Star, hashSeed, seededRandom } from "./area-galaxy";
 
-const CLOUDS_PER_SQRT_STAR = 1.2;
-const MAX_CLOUDS_PER_AREA = 24;
-const MAX_CLOUDS = 180;
-const CLOUD_SIZE_MIN = 0.45;
-const CLOUD_SIZE_RANGE = 0.5;
+const CLOUDS_PER_SQRT_STAR = 2;
+const MAX_CLOUDS_PER_AREA = 40;
+const MAX_CLOUDS = 320;
+const CLOUD_SIZE_MIN = 0.6;
+const CLOUD_SIZE_RANGE = 0.7;
+const CLOUD_MIN_SIZE = 0.04;
 const CLOUD_OPACITY = 0.12;
-const DUST_OPACITY = 0.45;
+const DISC_CLOUDS = 280;
+const DISC_CLOUD_SIZE = 0.1;
+const DISC_OPACITY = 0.05;
+const DISC_WARM = "#ffcf94";
+const DISC_COOL = "#7fa6ff";
+const DISC_AREA_TINT = 0.35;
+const KNOT_SHARE = 0.12;
+const KNOT_COLOR = "#ff5fb0";
+const CORE_CLOUDS = 70;
+const CORE_CLOUD_REACH = 14;
+const CORE_CLOUD_SIZE = 0.35;
+const CORE_CLOUD_OPACITY = 0.1;
+const CORE_CLOUD_WARM = "#ffd28a";
+const CORE_CLOUD_DEEP = "#e8925a";
+const DUST_OPACITY = 0.3;
 const DUST_COLOR = "#0b0806";
 const CLOUD_NEAR_FADE = 0.6;
 const TILE_PX = 256;
@@ -120,7 +136,7 @@ export function createClouds(
   }
   const clouds: Cloud[] = [];
   for (const [root, stars] of byRoot) {
-    const extent = clusterByName.get(root)?.radius ?? 0;
+    const extent = Math.max(clusterByName.get(root)?.radius ?? 0, galaxy.radius * CLOUD_MIN_SIZE);
     const rand = seededRandom(hashSeed(`cloud:${root}`));
     const count = Math.min(MAX_CLOUDS_PER_AREA, Math.round(CLOUDS_PER_SQRT_STAR * Math.sqrt(stars.length)));
     for (let i = 0; i < count; i++) {
@@ -244,7 +260,54 @@ void main() {
     NormalBlending,
     1,
   );
-  const mesh = gas.mesh;
+  const discStars = galaxy.stars.filter((s) => !s.archived && s.area !== null && (s.kind === "note" || s.kind === "day"));
+  const discRand = seededRandom(hashSeed("disc"));
+  const warm = new Color(DISC_WARM);
+  const cool = new Color(DISC_COOL);
+  const disc = quadMesh(
+    discStars.length === 0
+      ? []
+      : Array.from({ length: DISC_CLOUDS }, () => {
+          const star = discStars[Math.floor(discRand() * discStars.length)];
+          return {
+            at: star,
+            size: galaxy.radius * DISC_CLOUD_SIZE * (0.6 + 0.8 * discRand()),
+            angle: discRand() * Math.PI * 2,
+            tile: Math.floor(discRand() * 4),
+            color: discRand() < KNOT_SHARE
+              ? KNOT_COLOR
+              : warm
+                  .clone()
+                  .lerp(cool, star.rank)
+                  .lerp(new Color(colorOf(star.area ?? "")), DISC_AREA_TINT)
+                  .getStyle(),
+          };
+        }),
+    DISC_OPACITY,
+    AdditiveBlending,
+    -0.6,
+  );
+  const coreRand = seededRandom(hashSeed("core-clouds"));
+  const coreReach = (galaxy.core || galaxy.radius * 0.05) * CORE_CLOUD_REACH;
+  const coreTint = new Color(CORE_CLOUD_WARM);
+  const coreClouds = quadMesh(
+    Array.from({ length: CORE_CLOUDS }, () => {
+      const a = coreRand() * Math.PI * 2;
+      const r = Math.sqrt(coreRand()) * coreReach;
+      return {
+        at: { x: r * Math.sin(a), y: (coreRand() - 0.5) * coreReach * 0.08, z: r * Math.cos(a) },
+        size: coreReach * CORE_CLOUD_SIZE * (0.6 + 0.8 * coreRand()),
+        angle: coreRand() * Math.PI * 2,
+        tile: Math.floor(coreRand() * 4),
+        color: coreTint.clone().lerp(new Color(CORE_CLOUD_DEEP), coreRand() * (r / coreReach)).getStyle(),
+      };
+    }),
+    CORE_CLOUD_OPACITY,
+    AdditiveBlending,
+    -0.62,
+  );
+  const mesh = new Group();
+  mesh.add(disc.mesh, coreClouds.mesh, gas.mesh);
 
   return {
     mesh,
@@ -255,9 +318,11 @@ void main() {
       });
       gas.hiddenAttribute.needsUpdate = true;
       dust.mesh.visible = root === null;
+      disc.mesh.visible = root === null;
+      coreClouds.mesh.visible = root === null;
     },
     dispose() {
-      for (const m of [gas.mesh, dust.mesh]) {
+      for (const m of [gas.mesh, dust.mesh, disc.mesh, coreClouds.mesh]) {
         m.geometry.dispose();
         (m.material as ShaderMaterial).dispose();
       }

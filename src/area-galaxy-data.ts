@@ -2,7 +2,7 @@ import type { App, TFile } from "obsidian";
 import type { GalaxyNote } from "./area-galaxy";
 import type { GalaxyData, GalaxyDataNote } from "./area-galaxy-scene";
 import { areasOf, getAllAreaFiles } from "./areas-hierarchy";
-import { DAYS } from "./area-galaxy";
+import { DAYS, parseMet } from "./area-galaxy";
 import { areaIcon, dayFileNameRegex, FOLDER_ICONS, formatDayNoteTitle, isValidHex, noteBullet } from "./utils";
 
 const NORTH_STAR_PATH = "Brain/North Star.md";
@@ -33,6 +33,7 @@ const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number)
   icon: noteBullet(app, file, ""),
   kind: kindOf(file.path),
   person: file.path.startsWith(PEOPLE_FOLDER),
+  met: parseMet(app.metadataCache.getFileCache(file)?.frontmatter?.met_on),
   folder: file.path.includes("/") ? file.path.split("/")[0] : null,
   areas: areasOf(app, file),
   anchor,

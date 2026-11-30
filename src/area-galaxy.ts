@@ -22,6 +22,8 @@ export interface GalaxyNote {
   words: number;
   backlinks: number;
   modified?: number;
+  person?: boolean;
+  met?: number;
 }
 
 export interface Cluster extends Vec3 {
@@ -77,10 +79,10 @@ const CORE_GAP = 4;
 const DISC_PER_SQRT_NOTE = 9;
 const DISC_MIN_SPAN = 3;
 const ARM_TWIST = 1.1;
-const ARM_FILL = 0.6;
+const ARM_FILL = 0.82;
 const ARM_DRIFT = 0.5;
-const LANE_FILL = 0.8;
-const LANE_SPREAD = 0.3;
+const LANE_FILL = 0.9;
+const LANE_SPREAD = 0.36;
 const STRAND_DEPTH = 1;
 const MIN_WEIGHT = 2;
 const RADIAL_JITTER = 0.02;
@@ -96,7 +98,7 @@ const ARCHIVE_SPREAD = 0.15;
 const BRIDGE_STEP = 0.08;
 const TIP_GAP = 0.04;
 const DUST_PER_GAP = 12;
-const DUST_WIDTH = 0.7;
+const DUST_WIDTH = 0.5;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export const SWIRL_SPEED = 0.03;
@@ -119,6 +121,14 @@ export function seededRandom(seed: number): () => number {
 
 function gaussian(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+}
+
+export function parseMet(raw: unknown): number | undefined {
+  const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  const match = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/.exec(text);
+  if (!match) return undefined;
+  const [, year, month, day] = match;
+  return Date.UTC(Number(year), month ? Number(month) - 1 : 0, day ? Number(day) : 1);
 }
 
 export function liftLightness(rgb: [number, number, number], minL: number): [number, number, number] {
@@ -233,25 +243,32 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
   const placedCount = notes.filter(placed).length;
 
   type Key = [number, number, number];
+  const groupOf = (note: GalaxyNote, root: string) =>
+    synthetic.has(root) ? "day" : !note.person ? "note" : note.met !== undefined ? "met" : "person";
   const keyOf = (note: GalaxyNote, root: string): Key => {
-    if (synthetic.has(root)) {
+    const group = groupOf(note, root);
+    if (group === "day") {
       const date = Date.parse(/\d{4}-\d{2}-\d{2}/.exec(note.id)?.[0] ?? "");
       return [Number.isFinite(date) ? -date : Number.POSITIVE_INFINITY, 0, hashSeed(note.id)];
     }
+    if (group === "met") return [-(note.met ?? 0), 0, hashSeed(note.id)];
+    if (group === "person") return [hashSeed(`person:${note.id}`), 0, 0];
     return [-note.backlinks, -note.words, hashSeed(note.id)];
   };
+  const laneKey = (note: GalaxyNote, root: string) => `${root}\u0000${groupOf(note, root)}`;
   const before = (a: Key, b: Key) => (a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2]);
   const keysByRoot = new Map<string, Key[]>();
   for (const note of notes) {
     const primary = placed(note) ? primaryOf(note) : null;
     if (primary === null || isArchived(rootOf(primary))) continue;
     const root = rootOf(primary);
-    keysByRoot.set(root, [...(keysByRoot.get(root) ?? []), keyOf(note, root)]);
+    const lane = laneKey(note, root);
+    keysByRoot.set(lane, [...(keysByRoot.get(lane) ?? []), keyOf(note, root)]);
   }
   for (const keys of keysByRoot.values()) keys.sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
   const rankOf = (note: GalaxyNote, primary: string) => {
     const root = rootOf(primary);
-    const keys = keysByRoot.get(root) ?? [];
+    const keys = keysByRoot.get(laneKey(note, root)) ?? [];
     const key = keyOf(note, root);
     let lo = 0;
     let hi = keys.length;
