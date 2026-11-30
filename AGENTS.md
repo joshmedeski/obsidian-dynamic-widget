@@ -421,8 +421,9 @@ dragging spins you in place (OrbitControls around a target 1 cm ahead, no
 zoom). The bins read as one sweep: A starts at the back left, runs toward the
 front, across the front cabinet and back down the right side.
 
-Two ledge shelves (`SHELF_TOPS`, `WALLS`) run the full length of all three
-walls, each `SHELF_DEPTH` deep with a small front lip. Above each cabinet,
+Two ledge shelves (`SHELF_TOPS`, `shelves`) run along each wall that has
+cabinets, stopping one `DISPLAY_GAP` past the outermost records rather than
+at the corners, each `SHELF_DEPTH` deep with a small front lip. Above each cabinet,
 `DISPLAY_COLUMNS` (one per bin) records stand on each shelf leaning back
 `SHELF_LEAN` (about 10°) against the wall, `DISPLAY_GAP` apart, with no stack
 and no tab (`displaySlots`). They're curated from the bins beneath them
@@ -437,10 +438,16 @@ sleeves shrinking from `STACK_BACK` so any stack fits `BIN_DEPTH`. Walls and cei
 `DRYWALL_PX` noise canvas, uploaded once, as a tone map and bump map tiled
 every `DRYWALL_TILE_M` (`DRYWALL_BUMP` is the grain depth); the ceiling is a
 painted off-white (`CEILING_COLOR`) lit from below by the hemisphere's ground
-colour plus a faint `CEILING_GLOW`. Lighting is moody on purpose: a dim
-hemisphere (`AMBIENT`) and one wall sconce per cabinet, a wide bronze drum
-shade capped on top with a glowing underside and a single warm `SpotLight`
-aimed down at its frames and bins (`SCONCE_INTENSITY`, `SCONCE_ANGLE`). Five
+colour plus a faint `CEILING_GLOW`. Cabinets (toe-kick, carcass, overhanging top) are
+light oak and the ledges walnut, both from one `oakGrain` canvas (walnut is a
+`WALNUT_TINT` multiply); the floor is a black-and-white checker
+(`checker`, `TILE_M`) with a grout-only bump map, and dark baseboards run
+along every wall. `metricUVs` maps box UVs in metres so grain and tiles keep
+their scale on every face, offset at random per box so panels don't repeat. Lighting is moody on purpose: a dim
+hemisphere (`AMBIENT`) and two wall sconces per cabinet (`SCONCES_PER_CABINET`), a black backplate
+with a copper L-arm holding a black cone shade `SCONCE_REACH` off the wall,
+lit inside, and a single warm `SpotLight`
+aimed down at its frames and bins (`SCONCE_INTENSITY`, `SCONCE_ANGLE`). Ten
 spots at most, no shadows; sconces come and go with their cabinets.
 Records are notes with `type: album` whose
 `format:`/`formats:` includes Vinyl (any case, text, list or link; private
@@ -471,7 +478,7 @@ src/record-room.ts         layout, sorting, labels (pure, tested)
 src/record-room-data.ts    Obsidian → RecordRoomData JSON (albums, cover paths)
 src/record-room-scene.ts   three room, wall, covers, pick
 src/record-room-view.ts    Obsidian shell: look-around controls, hover tooltip, click opens
-src/records-web.ts         WebXR shell: VRButton, pinch to select/open, pinch-drag walks
+src/records-web.ts         WebXR shell: VRButton, pinch to select/open, pinch-drag turns, two-hand drag walks
 src/web-shell.ts           API key form, rebuild polling, text panels (shared with galaxy-web)
 ```
 
@@ -486,7 +493,9 @@ runs on import: never import it from plugin code.
 In the headset the room is life-size (`local-floor`): entering VR stands you
 at `EYE` facing the wall. Pinching a record shows a title card, pinching it
 again opens the note on the Mac, pinching empty space clears it, and a
-one-hand pinch-drag walks you around the room (`WALK_GAIN`). There's no dock for now. Outside VR the page orbits like the
+one-hand pinch-drag turns the room around your head, so you look around
+without moving (`TURN_GAIN`), and a two-hand pinch-drag walks you around it
+(`WALK_GAIN`). There's no dock for now. Outside VR the page orbits like the
 Obsidian view and click works like a pinch. It's at
 `/obsidian-dynamic-widget/records`, already covered by the galaxy's
 `tailscale serve` path.

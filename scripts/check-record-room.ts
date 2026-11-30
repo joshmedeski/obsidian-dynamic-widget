@@ -12,7 +12,6 @@ import {
   SHELF_LEAN,
   SHELF_THICKNESS,
   SHELF_TOPS,
-  WALLS,
   FRONT_EDGE,
   ROOM_DEPTH,
   ROOM_HEIGHT,
@@ -23,6 +22,7 @@ import {
   binLabels,
   curate,
   displaySlots,
+  shelves,
   letterOf,
   sortByArtist,
   toWorld,
@@ -62,11 +62,20 @@ for (const cabinet of CABINETS) {
 }
 assert.ok(SHELF_LEAN > 0.1 && SHELF_LEAN < 0.25, "about a 10° lean");
 assert.ok(SHELF_TOPS[0] - SHELF_TOPS[1] > SLEEVE * Math.cos(SHELF_LEAN) + SHELF_THICKNESS, "the top shelf clears the records below");
-for (const wall of WALLS) {
-  const ends = [toWorld(wall, -wall.length / 2, 0, 0), toWorld(wall, wall.length / 2, 0, SHELF_DEPTH)];
-  for (const p of ends) assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH + 1e-9, `${wall.name} shelf inside the room`);
+for (const set of [CABINETS, CABINETS.filter((c) => c.name !== "front"), CABINETS.filter((c) => c.name === "front")]) {
+  const built = shelves(set);
+  assert.equal(built.length, new Set(set.map((c) => c.yaw)).size, "one shelf per wall with cabinets");
+  for (const shelf of built) {
+    const ends = [toWorld(shelf, -shelf.length / 2, 0, 0), toWorld(shelf, shelf.length / 2, 0, SHELF_DEPTH)];
+    for (const p of ends) assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH + 1e-9, `${shelf.name} shelf inside the room`);
+    const along = set
+      .filter((c) => c.yaw === shelf.yaw)
+      .flatMap(displaySlots)
+      .flatMap((d) => [-SLEEVE / 2, SLEEVE / 2].map((e) => (d.x - shelf.x) * Math.cos(shelf.yaw) - (d.z - shelf.z) * Math.sin(shelf.yaw) + e));
+    assert.ok(near(-shelf.length / 2, Math.min(...along) - DISPLAY_GAP), `${shelf.name}: shelf stops one gap past its first record`);
+    assert.ok(near(shelf.length / 2, Math.max(...along) + DISPLAY_GAP), `${shelf.name}: shelf stops one gap past its last record`);
+  }
 }
-assert.ok(near(WALLS.find((w) => w.name === "front")!.length, ROOM_WIDTH), "the front shelf spans the whole wall");
 
 const day = 86_400_000;
 const now = 1000 * day;

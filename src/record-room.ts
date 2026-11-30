@@ -43,15 +43,9 @@ export const CABINETS: Cabinet[] = [
   { name: "right front", x: side, z: FRONT_EDGE + 0.5 * CABINET_LENGTH, yaw: -left },
   { name: "right back", x: side, z: FRONT_EDGE + 1.5 * CABINET_LENGTH, yaw: -left },
 ];
-export interface Wall extends Cabinet {
+export interface Shelf extends Cabinet {
   length: number;
 }
-
-export const WALLS: Wall[] = [
-  { name: "left", x: -side, z: SHELF_DEPTH / 2, yaw: left, length: ROOM_DEPTH - SHELF_DEPTH },
-  { name: "front", x: 0, z: WALL_Z, yaw: 0, length: ROOM_WIDTH },
-  { name: "right", x: side, z: SHELF_DEPTH / 2, yaw: -left, length: ROOM_DEPTH - SHELF_DEPTH },
-];
 
 const CABINET_PRIORITY = ["front", "left front", "right front", "left back", "right back"];
 
@@ -80,6 +74,21 @@ export interface WallLayout {
 }
 
 const row = (count: number, pitch: number, i: number) => (i - (count - 1) / 2) * pitch;
+
+const DISPLAY_SPAN = DISPLAY_COLUMNS * (SLEEVE + DISPLAY_GAP) - DISPLAY_GAP;
+
+export function shelves(cabinets: Cabinet[]): Shelf[] {
+  const walls = new Map<number, Cabinet[]>();
+  for (const c of cabinets) walls.set(c.yaw, [...(walls.get(c.yaw) ?? []), c]);
+  return [...walls.values()].map((group) => {
+    const [origin] = group;
+    const along = group.map((c) => (c.x - origin.x) * Math.cos(origin.yaw) - (c.z - origin.z) * Math.sin(origin.yaw));
+    const reach = DISPLAY_SPAN / 2 + DISPLAY_GAP;
+    const [from, to] = [Math.min(...along) - reach, Math.max(...along) + reach];
+    const center = toWorld(origin, (from + to) / 2, 0, 0);
+    return { name: group.map((c) => c.name).join(" + "), x: center.x, z: center.z, yaw: origin.yaw, length: to - from };
+  });
+}
 
 export function displaySlots(cabinet: Cabinet): Slot[] {
   const slots: Slot[] = [];

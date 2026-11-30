@@ -16,6 +16,7 @@ import { type Panel, connect, textPanel } from "./web-shell";
 const DRAG_THRESHOLD_M = 0.015;
 const DRAG_THRESHOLD_PX = 4;
 const WALK_GAIN = 4;
+const TURN_GAIN = 2;
 const CARD_ANGLE = 0.03;
 
 async function main(): Promise<void> {
@@ -134,8 +135,6 @@ async function main(): Promise<void> {
       grip,
       pinching: false,
       gestured: false,
-      start: new Vector3(),
-      from: new Vector3(),
     };
     const aim = () => {
       const origin = ray.getWorldPosition(new Vector3());
@@ -145,8 +144,6 @@ async function main(): Promise<void> {
     ray.addEventListener("selectstart", () => {
       hand.pinching = true;
       hand.gestured = false;
-      grip.getWorldPosition(hand.start);
-      hand.from.copy(root.position);
     });
     ray.addEventListener("selectend", () => {
       hand.pinching = false;
@@ -156,14 +153,39 @@ async function main(): Promise<void> {
     });
     return hand;
   });
-  const walk = () => {
-    const hand = hands.find((h) => h.pinching);
-    if (!hand) return;
-    const delta = hand.grip.getWorldPosition(new Vector3()).sub(hand.start);
-    delta.y = 0;
-    if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
-    hand.gestured = true;
-    root.position.copy(hand.from).addScaledVector(delta, WALK_GAIN);
+  const gesture = { count: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
+  const yawAround = (point: Vector3, center: Vector3) => Math.atan2(point.x - center.x, point.z - center.z);
+  const midpoint = (active: typeof hands) => {
+    const sum = new Vector3();
+    for (const h of active) sum.add(h.grip.getWorldPosition(new Vector3()));
+    return sum.divideScalar(active.length);
+  };
+  const turn = new Quaternion();
+  const move = () => {
+    const active = hands.filter((h) => h.pinching);
+    if (active.length !== gesture.count) {
+      gesture.count = active.length;
+      if (!active.length) return;
+      gesture.start.copy(midpoint(active));
+      xrCamera().getWorldPosition(gesture.head);
+      gesture.position.copy(root.position);
+      gesture.quaternion.copy(root.quaternion);
+      if (active.length > 1) for (const h of active) h.gestured = true;
+    }
+    if (!active.length) return;
+    const now = midpoint(active);
+    const delta = now.clone().sub(gesture.start).setY(0);
+    if (active.length === 1) {
+      const [hand] = active;
+      if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
+      hand.gestured = true;
+      const yaw = (yawAround(now, gesture.head) - yawAround(gesture.start, gesture.head)) * TURN_GAIN;
+      turn.setFromAxisAngle(up, yaw);
+      root.quaternion.copy(turn).multiply(gesture.quaternion);
+      root.position.copy(gesture.position).sub(gesture.head).applyQuaternion(turn).add(gesture.head);
+      return;
+    }
+    root.position.copy(gesture.position).addScaledVector(delta, WALK_GAIN);
   };
   renderer.setAnimationLoop(() => {
     if (needsHome && renderer.xr.isPresenting) {
@@ -171,7 +193,7 @@ async function main(): Promise<void> {
       standAtEye();
     }
     if (!renderer.xr.isPresenting) controls.update();
-    walk();
+    move();
     placeCard();
     renderer.render(scene, camera);
   });
