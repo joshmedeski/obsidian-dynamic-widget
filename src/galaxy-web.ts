@@ -13,7 +13,9 @@ import type { Cluster } from "./area-galaxy";
 import {
   BACKGROUND,
   FLY_SECONDS,
+  INTRO_SECONDS,
   ISO_AZIMUTH,
+  LABEL_STAGGER_MS,
   ISO_ELEVATION,
   type GalaxyData,
   type GalaxyDataNote,
@@ -42,6 +44,12 @@ const LABEL_FADE_FAR = 1;
 const LABEL_FAR_OPACITY = 0.6;
 const LABEL_MIN_M = 0.08;
 const LABEL_FADE_SECONDS = 0.7;
+const RECORD_PX = 1080;
+const RECORD_SPIN_SECONDS = 20;
+const RECORD_WARMUP_FRAMES = 30;
+const RECORD_DISTANCE_M = 1.1;
+const RECORD_ELEVATION = Math.PI * 0.3;
+const recording = new URLSearchParams(location.search).has("record");
 const PICK_ANGLE = 0.02;
 const FOLLOW_POLL_MS = 1000;
 const DRAG_RADIANS_PER_M = 5;
@@ -55,6 +63,12 @@ const DOCK_GAP_M = 0.012;
 const DOCK_DISABLED = 0.3;
 const HELP_LINE_M = 0.018;
 const LIT_SCALE = 1.35;
+
+function recordTilt(): Quaternion {
+  return new Quaternion()
+    .setFromAxisAngle(new Vector3(1, 0, 0), RECORD_ELEVATION)
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -ISO_AZIMUTH));
+}
 
 function isoTilt(): Quaternion {
   const lookDown = Math.atan2(HOME_DROP_M, HOME_DISTANCE_M);
@@ -85,8 +99,9 @@ async function main(): Promise<void> {
   const { data, auth, base, openNote } = connection;
 
   const renderer = new WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(recording ? 1 : window.devicePixelRatio);
+  if (recording) renderer.setSize(RECORD_PX, RECORD_PX);
+  else renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(BACKGROUND);
   renderer.xr.enabled = true;
   document.body.appendChild(renderer.domElement);
@@ -98,13 +113,13 @@ async function main(): Promise<void> {
   let homeScale = HOME_RADIUS_M / galaxy.radius;
 
   const scene = new Scene();
-  const camera = new PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, SKY_M * 2);
+  const camera = new PerspectiveCamera(50, recording ? 1 : window.innerWidth / window.innerHeight, 0.01, SKY_M * 2);
   scene.add(sky, root);
   sky.scale.setScalar(SKY_M / (galaxy.radius * SKY_DISTANCE));
 
   const home = {
-    position: new Vector3(0, 0, -HOME_DISTANCE_M * 1.6),
-    quaternion: isoTilt(),
+    position: new Vector3(0, 0, -(recording ? RECORD_DISTANCE_M : HOME_DISTANCE_M * 1.6)),
+    quaternion: recording ? recordTilt() : isoTilt(),
   };
   const placeHome = (g: Group) => {
     g.position.copy(home.position);
@@ -112,6 +127,12 @@ async function main(): Promise<void> {
     g.scale.setScalar(homeScale);
   };
   placeHome(root);
+  let framesUntilRecord = recording ? RECORD_WARMUP_FRAMES : -1;
+  const startRecording = () => {
+    const topLevel = galaxy.clusters.filter((c) => c.parent === null).length;
+    galaxyScene.replayIntro();
+    record(renderer.domElement, INTRO_SECONDS + (topLevel * LABEL_STAGGER_MS) / 1000 + RECORD_SPIN_SECONDS);
+  };
 
   const head = new Vector3();
   const eye = new Vector3();
@@ -578,6 +599,7 @@ async function main(): Promise<void> {
   };
 
   window.addEventListener("resize", () => {
+    if (recording) return;
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -605,11 +627,27 @@ async function main(): Promise<void> {
     placeLabels();
 
     renderer.render(scene, camera);
+    if (framesUntilRecord >= 0 && framesUntilRecord-- === 0) startRecording();
     if (needsHome && renderer.xr.isPresenting) {
       needsHome = false;
       homeInFrontOfHead();
     }
   });
+}
+
+function record(canvas: HTMLCanvasElement, seconds: number): void {
+  const mimeType = ["video/mp4;codecs=avc1.640033", "video/mp4;codecs=avc1", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+  const recorder = new MediaRecorder(canvas.captureStream(60), { mimeType, videoBitsPerSecond: 20_000_000 });
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType }));
+    a.download = `area-galaxy.${recorder.mimeType.includes("mp4") ? "mp4" : "webm"}`;
+    a.click();
+  };
+  recorder.start();
+  setTimeout(() => recorder.stop(), seconds * 1000);
 }
 
 void main();
