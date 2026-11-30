@@ -55,19 +55,44 @@ const IMAGE_EXTENSIONS = new Set([
   "avif",
 ]);
 
+export function coverLink(cover: unknown): string | null {
+  let value = cover;
+  while (Array.isArray(value)) value = value[0];
+  if (typeof value !== "string") return null;
+  const markdown = value.match(/\]\(<?([^)>]+)>?\)/);
+  let link = (markdown ? markdown[1] : value)
+    .trim()
+    .replace(/^!/, "")
+    .replace(/\[\[|\]\]/g, "")
+    .split("|")[0]
+    .split("#")[0]
+    .trim();
+  try {
+    link = decodeURI(link);
+  } catch {}
+  return link || null;
+}
+
+export type CoverResult = { file: TFile } | { issue: string } | null;
+
+export function findCover(app: App, cover: unknown, sourcePath: string): CoverResult {
+  if (cover === undefined || cover === null || cover === "") return null;
+  const link = coverLink(cover);
+  if (!link) return { issue: `unreadable cover value ${JSON.stringify(cover)}` };
+  if (/^https?:\/\//i.test(link)) return { issue: `external URL ${link}` };
+  const file = app.metadataCache.getFirstLinkpathDest(link, sourcePath) ?? app.vault.getFileByPath(link);
+  if (!file) return { issue: `no file named ${link}` };
+  if (!IMAGE_EXTENSIONS.has(file.extension.toLowerCase())) return { issue: `${file.path} isn't an image` };
+  return { file };
+}
+
 export function resolveCoverFile(
   app: App,
   cover: unknown,
   sourcePath: string,
 ): TFile | null {
-  if (typeof cover !== "string" || cover.length === 0) return null;
-  const coverFile = app.metadataCache.getFirstLinkpathDest(
-    cover.replace(/\[\[|\]\]/g, ""),
-    sourcePath,
-  );
-  return coverFile && IMAGE_EXTENSIONS.has(coverFile.extension.toLowerCase())
-    ? coverFile
-    : null;
+  const found = findCover(app, cover, sourcePath);
+  return found && "file" in found ? found.file : null;
 }
 
 export function onMiddleClick(el: HTMLElement | SVGElement, handler: () => void): void {

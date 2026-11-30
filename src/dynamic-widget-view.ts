@@ -48,6 +48,7 @@ import {
   onMiddleClick,
   openInTab,
   redactText,
+  coverLink,
   resolveCoverFile,
   simplifyWikiLink,
   computeRelativeDateGroups,
@@ -1070,7 +1071,7 @@ export class DynamicWidgetView extends ItemView {
     cover,
     activeFilePath,
   }: {
-    cover: string | undefined;
+    cover: unknown;
     activeFilePath: string;
   }): void {
     if (!cover) return;
@@ -1081,13 +1082,11 @@ export class DynamicWidgetView extends ItemView {
       if (activeFile && isFilePrivate(this.app, activeFile)) return;
     }
 
-    // Strip wiki link brackets if present
-    const cleanCover = cover.replace(/\[\[|\]\]/g, "");
-
-    const coverFile = this.app.metadataCache.getFirstLinkpathDest(
-      cleanCover,
-      activeFilePath,
-    );
+    const link = coverLink(cover);
+    const coverFile = link
+      ? (this.app.metadataCache.getFirstLinkpathDest(link, activeFilePath) ??
+        this.app.vault.getFileByPath(link))
+      : null;
 
     if (!coverFile) return;
 
