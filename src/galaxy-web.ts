@@ -1,14 +1,9 @@
 import {
-  CanvasTexture,
   type Group,
   Matrix4,
-  Mesh,
-  MeshBasicMaterial,
   PerspectiveCamera,
-  PlaneGeometry,
   Quaternion,
   Raycaster,
-  SRGBColorSpace,
   Scene,
   Vector3,
   WebGLRenderer,
@@ -30,8 +25,8 @@ import {
   readableOnSky,
 } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
+import { type Panel, connect, textPanel } from "./web-shell";
 
-const KEY_STORAGE = "area-galaxy-api-key";
 const HOME_DISTANCE_M = 1.1;
 const HOME_DROP_M = 0.15;
 const HOME_RADIUS_M = 0.5;
@@ -47,9 +42,7 @@ const LABEL_FADE_FAR = 1;
 const LABEL_FAR_OPACITY = 0.6;
 const LABEL_MIN_M = 0.08;
 const LABEL_FADE_SECONDS = 0.7;
-const LABEL_PX = 64;
 const PICK_ANGLE = 0.02;
-const RELOAD_POLL_MS = 1500;
 const FOLLOW_POLL_MS = 1000;
 const DRAG_RADIANS_PER_M = 5;
 const DRAG_THRESHOLD_M = 0.015;
@@ -62,76 +55,12 @@ const DOCK_GAP_M = 0.012;
 const DOCK_DISABLED = 0.3;
 const HELP_LINE_M = 0.018;
 const LIT_SCALE = 1.35;
-const LIT_TEXT = "#05060a";
 
 function isoTilt(): Quaternion {
   const lookDown = Math.atan2(HOME_DROP_M, HOME_DISTANCE_M);
   return new Quaternion()
     .setFromAxisAngle(new Vector3(1, 0, 0), ISO_ELEVATION - lookDown)
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -ISO_AZIMUTH));
-}
-
-function apiKey(): string | null {
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get("key");
-  if (fromHash) {
-    localStorage.setItem(KEY_STORAGE, fromHash);
-    history.replaceState(null, "", location.pathname);
-  }
-  return localStorage.getItem(KEY_STORAGE);
-}
-
-function askForKey(message: string): void {
-  const form = document.createElement("form");
-  form.innerHTML = `<p></p><input type="password" placeholder="Local REST API key" autocomplete="off"><button>Open</button>`;
-  (form.querySelector("p") as HTMLElement).textContent = message;
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    localStorage.setItem(KEY_STORAGE, (form.querySelector("input") as HTMLInputElement).value.trim());
-    location.reload();
-  });
-  document.body.appendChild(form);
-}
-
-type Panel = Mesh<PlaneGeometry, MeshBasicMaterial>;
-const PANEL = new PlaneGeometry(1, 1);
-
-function textPanel(lines: { text: string; color: string; weight: number }[], pill?: string): Panel {
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-  const font = (weight: number) => `${weight} ${LABEL_PX * 0.75}px system-ui, sans-serif`;
-  const width = Math.max(
-    ...lines.map((l) => {
-      ctx.font = font(l.weight);
-      return ctx.measureText(l.text).width;
-    }),
-  );
-  canvas.width = Math.ceil(width + LABEL_PX * (pill ? 1 : 0.5));
-  canvas.height = LABEL_PX * lines.length;
-  if (pill) {
-    ctx.fillStyle = pill;
-    ctx.beginPath();
-    ctx.roundRect(0, 0, canvas.width, canvas.height, canvas.height / 2);
-    ctx.fill();
-  }
-  lines.forEach((l, i) => {
-    ctx.font = font(l.weight);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.shadowColor = "#000";
-    ctx.shadowBlur = pill ? 0 : 8;
-    ctx.fillStyle = pill ? LIT_TEXT : l.color;
-    ctx.fillText(l.text, canvas.width / 2, LABEL_PX * (i + 0.5));
-  });
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  const sprite = new Mesh(
-    PANEL,
-    new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }),
-  );
-  sprite.userData.aspect = canvas.width / canvas.height;
-  sprite.userData.lines = lines.length;
-  sprite.renderOrder = 10;
-  return sprite;
 }
 
 function showPageHelp(): void {
@@ -150,33 +79,10 @@ function showPageHelp(): void {
   document.body.appendChild(details);
 }
 
-function watchForRebuilds(base: string): void {
-  const version = () =>
-    fetch(`${base}/version`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.text() : null))
-      .catch(() => null);
-  void version().then((loaded) => {
-    setInterval(async () => {
-      const current = await version();
-      if (loaded && current && current !== loaded) location.reload();
-    }, RELOAD_POLL_MS);
-  });
-}
-
 async function main(): Promise<void> {
-  const key = apiKey();
-  if (!key) return askForKey("Paste the Local REST API key from Obsidian's settings.");
-  const auth = { Authorization: `Bearer ${key}` };
-  const base = location.pathname.replace(/\/$/, "");
-  watchForRebuilds(base);
-  const response = await fetch(`${base}/data`, { headers: auth });
-  if (response.status === 401 || response.status === 403) {
-    localStorage.removeItem(KEY_STORAGE);
-    return askForKey("That key was rejected. Paste the current one.");
-  }
-  const data = (await response.json()) as GalaxyData;
-  const openNote = (path: string) =>
-    void fetch(`/open/${encodeURI(path)}?newLeaf=true`, { method: "POST", headers: auth });
+  const connection = await connect<GalaxyData>();
+  if (!connection) return;
+  const { data, auth, base, openNote } = connection;
 
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(window.devicePixelRatio);
