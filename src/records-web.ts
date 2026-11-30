@@ -19,6 +19,11 @@ const TURN_GAIN = 2;
 const HOLD_DISTANCE_M = 0.45;
 const HOLD_DROP_M = 0.15;
 const FLIP_M = 0.03;
+const FLIP_WHEEL = 60;
+const FLY_EASE = 8;
+const ARRIVED_M = 0.005;
+const MAX_FRAME_S = 0.1;
+const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: 1, KeyK: 1, ArrowUp: -1 };
 
 async function main(): Promise<void> {
   const connection = await connect<RecordRoomData>();
@@ -51,10 +56,9 @@ async function main(): Promise<void> {
   controls.enablePan = false;
   controls.enableZoom = false;
   controls.rotateSpeed = -0.4;
-  const walkKeys = walker(camera, controls.target);
-  window.addEventListener("keydown", (e) => walkKeys.keydown(e));
-  window.addEventListener("keyup", (e) => walkKeys.keyup(e));
-  window.addEventListener("blur", () => walkKeys.release());
+  controls.minPolarAngle = 0.5;
+  controls.maxPolarAngle = 2.3;
+  const walk = walker(camera, controls.target);
   window.addEventListener("resize", () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -94,16 +98,46 @@ async function main(): Promise<void> {
     point.y -= HOLD_DROP_M;
     room.hold({ point, eye });
   };
+  let flight: { eye: Vector3; look: Vector3 } | null = null;
+  let home: { eye: Vector3; look: Vector3 } | null = null;
+  const fly = () => {
+    if (!renderer.xr.isPresenting) flight = room.viewpoint();
+  };
   const browse = (bin: number | null, depth = 0) => {
     const wasOpen = room.browsing?.bin;
-    room.browse(bin, depth);
+    if (bin === null) {
+      if (!room.browsing) return;
+      room.browse(null);
+      flight = renderer.xr.isPresenting ? null : home;
+      controls.enabled = !flight;
+    } else {
+      if (!room.browsing) home = flight ?? { eye: camera.position.clone(), look: controls.target.clone() };
+      walk.release();
+      room.browse(bin, depth);
+      controls.enabled = false;
+      fly();
+    }
     if (room.browsing?.bin !== wasOpen) holdInFront();
   };
   const flip = (delta: number) => {
     const bin = room.browsing?.bin;
     room.step(delta);
+    fly();
     if (room.browsing?.bin !== bin) holdInFront();
   };
+
+  window.addEventListener("keydown", (e) => {
+    const b = room.browsing;
+    if (!b) return walk.keydown(e);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code in FLIP_KEYS) flip(FLIP_KEYS[e.code]);
+    else if (e.key === "Escape") browse(null);
+    else if (e.key === "Enter") openNote(b.album.id);
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => walk.keyup(e));
+  window.addEventListener("blur", () => walk.release());
 
   const raycaster = new Raycaster();
   const tap = () => {
@@ -125,6 +159,20 @@ async function main(): Promise<void> {
     raycaster.setFromCamera(pointer, camera);
     tap();
   });
+  let wheel = 0;
+  renderer.domElement.addEventListener(
+    "wheel",
+    (e) => {
+      if (!room.browsing) return;
+      e.preventDefault();
+      wheel += e.deltaY;
+      while (Math.abs(wheel) >= FLIP_WHEEL) {
+        flip(Math.sign(wheel));
+        wheel -= Math.sign(wheel) * FLIP_WHEEL;
+      }
+    },
+    { passive: false },
+  );
 
   const hands = [0, 1].map((index) => {
     const ray = renderer.xr.getController(index);
@@ -202,16 +250,27 @@ async function main(): Promise<void> {
   let last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    room.update(Math.min(0.1, (now - last) / 1000));
+    const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
     last = now;
+    room.update(dt);
     if (needsHome && renderer.xr.isPresenting) {
       needsHome = false;
       standAtEye();
     }
     if (!renderer.xr.isPresenting) {
-      walkKeys.step();
+      if (flight) {
+        const k = 1 - Math.exp(-FLY_EASE * dt);
+        camera.position.lerp(flight.eye, k);
+        controls.target.lerp(flight.look, k);
+        if (!room.browsing && camera.position.distanceTo(flight.eye) < ARRIVED_M) {
+          camera.position.copy(flight.eye);
+          controls.target.copy(flight.look);
+          flight = null;
+          controls.enabled = true;
+        }
+      } else walk.step();
       controls.update();
-    }
+    } else if (!room.browsing) walk.stepRoot(root, renderer.xr.getCamera());
     move();
     renderer.render(scene, camera);
   });

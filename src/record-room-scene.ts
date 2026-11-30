@@ -104,7 +104,7 @@ export function walker(camera: Camera, target: Vector3, bounds: typeof WALK_BOUN
     release(): void {
       held.clear();
     },
-    step(): void {
+    step(eye = camera.position, look = target): void {
       const now = performance.now();
       const dt = Math.min(MAX_STEP_S, (now - last) / 1000);
       last = now;
@@ -114,17 +114,25 @@ export function walker(camera: Camera, target: Vector3, bounds: typeof WALK_BOUN
         ahead += WALK_KEYS[code][0];
         side += WALK_KEYS[code][1];
       }
-      forward.copy(target).sub(camera.position).setY(0).normalize();
+      forward.copy(look).sub(eye).setY(0).normalize();
       right.crossVectors(forward, up);
       move.copy(forward).multiplyScalar(ahead).addScaledVector(right, side);
       if (!move.lengthSq()) return;
       move.normalize().multiplyScalar(WALK_SPEED * dt);
-      const before = camera.position.clone();
+      const before = eye.clone();
       const x = Math.max(-bounds.x, Math.min(bounds.x, before.x + move.x));
       const z = Math.max(bounds.zMin, Math.min(bounds.zMax, before.z + move.z));
-      if (!blocked(x, before.z)) camera.position.x = x;
-      if (!blocked(camera.position.x, z)) camera.position.z = z;
-      target.add(camera.position.clone().sub(before));
+      if (!blocked(x, before.z)) eye.x = x;
+      if (!blocked(eye.x, z)) eye.z = z;
+      look.add(eye.clone().sub(before));
+    },
+    stepRoot(root: Object3D, head: Camera): void {
+      const world = head.getWorldPosition(new Vector3());
+      const eye = root.worldToLocal(world.clone());
+      const look = root.worldToLocal(world.add(head.getWorldDirection(new Vector3())));
+      const before = eye.clone();
+      this.step(eye, look);
+      root.position.sub(eye.sub(before).applyQuaternion(root.quaternion));
     },
   };
 }

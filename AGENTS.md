@@ -13,7 +13,8 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run dev:web` | Same, for the WebXR galaxy page (`vite.web.config.ts` → `build/galaxy.js`). Run alongside `dev` when touching the galaxy. |
 | `npm run dev:records` | Same, for the WebXR record room page (`WEB_ENTRY=records` → `build/records.js`). |
-| `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy page and the record room page. This is the gate before committing. |
+| `npm run dev:videos` | Same, for the WebXR video store page (`WEB_ENTRY=videos` → `build/videos.js`). |
+| `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
 | `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts` and `scripts/check-video-store.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
@@ -409,6 +410,11 @@ tailscale serve --bg --set-path /open http://127.0.0.1:27123/open
 
 Requires Local REST API's non-encrypted server (port 27123) to be enabled.
 
+`/obsidian-dynamic-widget` itself is a public home page: one card per web view,
+each a screenshot (`public/<view>.jpg`, copied into the plugin folder and served
+at `<view>.jpg`). Every view's page has a ⌂ link back to it in its title.
+Retake a screenshot by hand when a view changes enough to matter.
+
 ## Record room
 
 **Open Record Room** (`src/record-room-view.ts`) is a room in `three` only a
@@ -509,7 +515,8 @@ facing you (`hold` in the scene), so it really is in front of everything. While
 a bin is open a one-hand pinch-drag flips instead of turning: one record per
 `FLIP_M` of vertical hand travel, down goes deeper. Pinching another record in
 any bin jumps to it, pinching the held one opens the note, pinching empty space
-puts it back. Outside VR the page browses the same way, without the flight.
+puts it back. Outside VR the page works like the Obsidian view, flight and
+keys included.
 
 The room is split like the galaxy, so both surfaces share one scene:
 
@@ -534,7 +541,8 @@ In the headset the room is life-size (`local-floor`): entering VR stands you
 at `EYE` facing the wall. Pinching a record browses its bin (see below), and a
 one-hand pinch-drag turns the room around your head, so you look around
 without moving (`TURN_GAIN`), and a two-hand pinch-drag walks you around it
-(`WALK_GAIN`). There's no dock for now. Outside VR the page orbits like the
+(`WALK_GAIN`). WASD or the arrow keys walk in the headset too (`stepRoot`
+moves the room past you, within the same bounds). There's no dock for now. Outside VR the page orbits like the
 Obsidian view and click works like a pinch. It's at
 `/obsidian-dynamic-widget/records`, already covered by the galaxy's
 `tailscale serve` path.
@@ -590,9 +598,19 @@ src/video-store.ts          sections, order, bays, slots, signs (pure, tested)
 src/video-store-data.ts     Obsidian → VideoStoreData
 src/video-store-scene.ts    three store, decor, cases, pick/browse
 src/video-store-view.ts     Obsidian shell
+src/videos-web.ts           WebXR shell
 ```
 
-There is no WebXR shell yet.
+The headset page is `/obsidian-dynamic-widget/videos` (`npm run dev:videos`),
+served like the record room: `videos/data` and `videos/cover` are authed, the
+cover route only serves a `cover:` some video points at. Entering VR stands
+you at the entrance (`store.eye`), life-size. Pinching a case pulls it off the
+shelf with its caption (no hold-in-front, no flight); pinching it again opens
+the note, pinching empty space puts it back. While a case is out, a one-hand
+pinch-drag sideways steps along the shelf (`FLIP_M` per step); otherwise it
+turns the store around your head, and two hands walk, as do WASD and the
+arrow keys. Outside VR the page
+works like the Obsidian view. Like `records-web.ts` it runs on import.
 
 ## Folder triage
 
