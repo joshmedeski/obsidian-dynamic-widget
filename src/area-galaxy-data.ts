@@ -9,6 +9,7 @@ const BRAIN_FOLDER = "Brain/";
 const DAYS_FOLDER = "Days/";
 const ARCHIVES_FOLDER = "Archives/";
 const ASSETS_FOLDER = "Assets/";
+const PEOPLE_FOLDER = "Relationships/";
 
 function archivedAreaFiles(app: App, live: Set<string>): TFile[] {
   return app.vault
@@ -65,6 +66,7 @@ export function collectGalaxyData(app: App): GalaxyData {
       id: file.path,
       title: file.basename,
       kind: kindOf(file.path),
+      person: file.path.startsWith(PEOPLE_FOLDER),
       folder: file.path.includes("/") ? file.path.split("/")[0] : null,
       areas: areasOf(app, file),
       anchor: anchorPaths.has(file.path) ? file.basename : null,

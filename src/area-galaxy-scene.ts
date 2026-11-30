@@ -25,7 +25,7 @@ import {
 
 export interface GalaxyData {
   areas: (GalaxyArea & { color: string | null; path: string })[];
-  notes: (GalaxyNote & { title: string })[];
+  notes: (GalaxyNote & { title: string; person?: boolean })[];
   links: [number, number][];
 }
 
@@ -45,6 +45,10 @@ const ARCHIVE_GREY = "#8a90a0";
 const ARCHIVE_FADE = 0.6;
 const ARCHIVE_BRIGHTNESS = 0.5;
 const NORTH_SPRITE_SCALE = 4;
+const PERSON_MIN_BACKLINKS = 25;
+const PERSON_MIN_HALO = 0.15;
+const PERSON_SECOND_ORBIT = 0.75;
+const HALO_ROOM = 2;
 const INTRO_SECONDS = 1.6;
 const KIND_CODE = { note: 0, day: 0, brain: 1, north: 2 } as const;
 
@@ -70,14 +74,18 @@ uniform float uScale;
 uniform float uShowArchived;
 attribute vec3 aColor;
 attribute float aDim;
+attribute float aHidden;
+attribute float aHalo;
 attribute float aSize;
 attribute float aPhase;
 attribute float aKind;
 varying vec3 vColor;
 varying float vKind;
 varying float vBright;
+varying float vHalo;
+varying float vPhase;
 void main() {
-  if (aDim > 0.5 && uShowArchived < 0.5) {
+  if (aHidden > 0.5 || (aDim > 0.5 && uShowArchived < 0.5)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
     return;
@@ -85,8 +93,11 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(place(position), 1.0);
   gl_Position = projectionMatrix * mv;
   float sprite = aKind > 1.5 ? ${f(NORTH_SPRITE_SCALE)} : 1.0;
-  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * uScale / -mv.z);
+  float room = 1.0 + ${f(HALO_ROOM)} * aHalo;
+  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * uScale / -mv.z);
   vColor = aColor;
+  vHalo = aHalo;
+  vPhase = aPhase;
   vKind = aKind;
   vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : 0.75 + 0.25 * sin(uTime * 1.7 + aPhase);
 }
@@ -97,8 +108,16 @@ uniform float uTime;
 varying vec3 vColor;
 varying float vKind;
 varying float vBright;
+varying float vHalo;
+varying float vPhase;
+float orbit(vec2 p, float a, float radius, float width) {
+  vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
+  float r = length(vec2(q.x, q.y / 0.42));
+  return exp(-pow((r - radius) / width, 2.0));
+}
 void main() {
   vec2 p = gl_PointCoord - 0.5;
+  float rc = length(p);
   float alpha;
   if (vKind > 1.5) {
     float a = uTime * 0.15;
@@ -107,11 +126,24 @@ void main() {
     float rays = max(exp(-q.x * 14.0) * max(0.0, 1.0 - q.y * 0.5), exp(-q.y * 14.0) * max(0.0, 1.0 - q.x * 0.5));
     float glow = exp(-length(q) * 2.2) * 0.5;
     alpha = clamp(core + rays + glow, 0.0, 1.0);
+  } else if (vHalo > 0.0) {
+    float room = 1.0 + ${f(HALO_ROOM)} * vHalo;
+    vec2 c = p * room;
+    rc = length(c);
+    float core = pow(smoothstep(0.5, 0.0, rc), 1.2);
+    float radius = 0.39 * room;
+    float width = 0.045 * room;
+    float spin = uTime * 0.25 + vPhase;
+    float ring = orbit(c, spin, radius, width);
+    ring += step(${f(PERSON_SECOND_ORBIT)}, vHalo) * orbit(c, 1.6 - spin * 0.8, radius * 0.9, width);
+    float pulse = 0.8 + 0.2 * sin(uTime * 1.3 + vPhase);
+    float glow = exp(-rc * 2.5) * 0.3 * vHalo;
+    alpha = clamp(core + ring * (0.35 + 0.5 * vHalo) * pulse + glow, 0.0, 1.0);
   } else {
-    alpha = pow(smoothstep(0.5, 0.0, length(p)), 1.2);
+    alpha = pow(smoothstep(0.5, 0.0, rc), 1.2);
   }
   if (alpha < 0.01) discard;
-  vec3 hot = mix(vColor, vec3(1.0), smoothstep(0.22, 0.0, length(p)) * 0.7);
+  vec3 hot = mix(vColor, vec3(1.0), smoothstep(0.22, 0.0, rc) * 0.7);
   gl_FragColor = vec4(hot * vBright, alpha);
 }
 `;
@@ -198,7 +230,20 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
     uShowArchived: { value: 1 },
   };
   let showArchived = true;
-  const visible = (star: Star) => showArchived || !star.archived;
+  let isolated: Cluster | null = null;
+  const inSubtree = (name: string | null, root: Cluster) => {
+    const seen = new Set<string>();
+    for (let n = name; n !== null && !seen.has(n); n = clusterByName.get(n)?.parent ?? null) {
+      if (n === root.name) return true;
+      seen.add(n);
+    }
+    return false;
+  };
+  let northHidden = false;
+  const visible = (star: Star) =>
+    (showArchived || !star.archived) &&
+    (!isolated || inSubtree(star.area, isolated)) &&
+    !(northHidden && star.kind === "north");
 
   const n = galaxy.stars.length;
   const positions = new Float32Array(n * 3);
@@ -208,6 +253,13 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
   const phases = new Float32Array(n);
   const kinds = new Float32Array(n);
   const dims = new Float32Array(n);
+  const hidden = new Float32Array(n);
+  const halos = new Float32Array(n);
+  const weight = (b: number) => Math.log2(1 + b);
+  const heaviest = Math.max(
+    PERSON_MIN_BACKLINKS + 1,
+    ...data.notes.filter((note) => note.person).map((note) => note.backlinks),
+  );
   const color = new Color();
   const white = new Color(1, 1, 1);
   const grey = new Color(ARCHIVE_GREY);
@@ -222,6 +274,15 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
     sizes[i] = star.size;
     phases[i] = (hashSeed(star.id) % 6283) / 1000;
     kinds[i] = KIND_CODE[star.kind];
+    const note = data.notes[i];
+    halos[i] =
+      note.person && note.backlinks >= PERSON_MIN_BACKLINKS
+        ? Math.max(
+            PERSON_MIN_HALO,
+            (weight(note.backlinks) - weight(PERSON_MIN_BACKLINKS)) /
+              (weight(heaviest) - weight(PERSON_MIN_BACKLINKS)),
+          )
+        : 0;
   });
 
   const starGeometry = new BufferGeometry();
@@ -232,6 +293,9 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
   starGeometry.setAttribute("aPhase", new BufferAttribute(phases, 1));
   starGeometry.setAttribute("aKind", new BufferAttribute(kinds, 1));
   starGeometry.setAttribute("aDim", new BufferAttribute(dims, 1));
+  const hiddenAttribute = new BufferAttribute(hidden, 1);
+  starGeometry.setAttribute("aHidden", hiddenAttribute);
+  starGeometry.setAttribute("aHalo", new BufferAttribute(halos, 1));
   const points = new Points(
     starGeometry,
     new ShaderMaterial({
@@ -367,13 +431,44 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
 
   let focused: Cluster | null = null;
   let openParents = new Set<string>();
+  const refreshHidden = () => {
+    galaxy.stars.forEach((star, i) => {
+      hidden[i] = (isolated && !inSubtree(star.area, isolated)) || (northHidden && star.kind === "north") ? 1 : 0;
+    });
+    hiddenAttribute.needsUpdate = true;
+    constellation.visible = isolated === null && !northHidden;
+    highlight(null);
+  };
+  const isolate = (cluster: Cluster | null) => {
+    isolated = cluster;
+    refreshHidden();
+  };
+  const hideNorth = (value: boolean) => {
+    northHidden = value;
+    refreshHidden();
+  };
+  const toggleIsolation = (cluster: Cluster): boolean => {
+    if (cluster !== focused) return false;
+    isolate(isolated === cluster ? null : cluster);
+    return true;
+  };
+  const leaveIsolation = (): boolean => {
+    if (!isolated || focused !== isolated) return false;
+    isolate(null);
+    return true;
+  };
   const focus = (cluster: Cluster | null) => {
+    if (isolated && !(cluster && inSubtree(cluster.name, isolated))) isolate(null);
     focused = cluster;
     openParents = new Set();
     for (let c = cluster; c; c = c.parent ? (clusterByName.get(c.parent) ?? null) : null) openParents.add(c.name);
   };
   const labelShown = (c: Cluster) =>
-    intro() >= 1 && (c.parent === null || openParents.has(c.parent)) && (showArchived || !c.archived);
+    intro() >= 1 &&
+    (c.parent === null || openParents.has(c.parent)) &&
+    (showArchived || !c.archived) &&
+    (!isolated || inSubtree(c.name, isolated));
+  const northShown = () => intro() >= 1 && !isolated && !northHidden;
   const backTarget = (): Cluster | null => {
     const parent = focused?.parent ? clusterByName.get(focused.parent) : undefined;
     return parent && !parent.archived ? parent : null;
@@ -418,7 +513,11 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
       return focused;
     },
     focus,
+    toggleIsolation,
+    leaveIsolation,
     labelShown,
+    northShown,
+    hideNorth,
     backTarget,
     describe,
     pathOf: (i: number) => data.notes[i].id,

@@ -165,12 +165,22 @@ grey and dim, in a thin outer ring around the whole sky (archive ring included);
 the **Archived** button hides it too. A note counts as area-less when
 none of its `areas:` names a known area.
 Star size comes from backlinks and word count (`file.stat.size / 6`, so no
-file reads are needed). Swirl, twinkle and the intro run in the shader. `swirl()`
+file reads are needed). People (`Relationships/`, flagged `person` by
+`area-galaxy-data.ts`) with at least `PERSON_MIN_BACKLINKS` backlinks get an
+`aHalo` weight, log-scaled against the most-linked person: the sprite grows by
+`HALO_ROOM` to fit a tilted, slowly turning orbit ring around an unchanged
+core, and from `PERSON_SECOND_ORBIT` up a second crossing orbit, so the
+heaviest people read as small atoms. Swirl, twinkle and the intro run in the shader. `swirl()`
 in the layout module mirrors the GLSL so that CPU picking matches what is drawn;
 change both together. Only top-level labels show by default; clicking an area
 label flies to it and reveals its children's labels (and keeps every ancestor's
 children open, so you can drill down); `Escape` goes up one level, back to
-the home view from a top-level area, and double-click resets. Each frame,
+the home view from a top-level area, and double-click resets. Clicking the label of the
+area you're already focused on isolates it (`isolate` in the scene, an
+`aHidden` star attribute): every star, label and the North Star constellation
+outside its subtree is hidden, the sky backdrop stays, and `Escape` (or
+clicking it again) leaves isolation before going up a level. Drilling further
+inside keeps it; focusing anything outside clears it. Each frame,
 `spreadLabels` nudges colliding labels into free rows above or below their
 anchor (bigger, shallower areas keep their spot), preferring last frame's row so
 labels don't jump as the camera orbits. While the galaxy is the most recent main tab, `main.ts` puts
@@ -208,6 +218,11 @@ scale and rotate. The galaxy spins slowly (`SPIN`) except while a hand is
 pinching or a flight is running. Every gesture and the spin pivot on `home.position`, the
 focus point in front of you, so zooming and rotating never move what you're
 looking at; only drilling in or going back changes what sits there.
+Pinching the **North Star** label (headset only; desktop still opens the note)
+hides the North Star (`hideNorth` in the scene) and flies the galaxy so its
+origin sits at your head, scaled so the Brain ring is `INSIDE_CORE_M` away and
+the rest of the sky surrounds you. Gestures and the spin then pivot on your
+head; pinching empty space flies back out to the home view.
 visionOS gives no gaze hover, so selection does the job hover does on desktop.
 
 WebXR needs HTTPS, so the headset reaches it through `tailscale serve`, with

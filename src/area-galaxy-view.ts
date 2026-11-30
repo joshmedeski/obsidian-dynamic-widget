@@ -105,7 +105,7 @@ export class AreaGalaxyView extends ItemView {
       el.style.setProperty("--area-color", galaxyScene.colorOf(cluster.name));
       el.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey) this.openPath(galaxyScene.areaPath(cluster.name));
-        else flyTo(cluster);
+        else if (!galaxyScene.toggleIsolation(cluster)) flyTo(cluster);
       });
       return { el, cluster };
     });
@@ -232,7 +232,7 @@ export class AreaGalaxyView extends ItemView {
     };
     const onDouble = goHome;
     this.back = () => {
-      if (!galaxyScene.focused) return;
+      if (!galaxyScene.focused || galaxyScene.leaveIsolation()) return;
       const parent = galaxyScene.backTarget();
       if (parent) flyTo(parent);
       else goHome();
@@ -265,7 +265,7 @@ export class AreaGalaxyView extends ItemView {
     });
     const labelEntries = [
       ...(northLabel
-        ? [entry(northLabel, () => ({ x: 0, y: 0, z: 0 }), () => galaxyScene.intro() >= 1, NORTH_LABEL_DROP_PX)]
+        ? [entry(northLabel, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, NORTH_LABEL_DROP_PX)]
         : []),
       ...labels.map(({ el, cluster }) =>
         entry(

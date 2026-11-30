@@ -29,6 +29,7 @@ const KEY_STORAGE = "area-galaxy-api-key";
 const HOME_DISTANCE_M = 1.1;
 const HOME_DROP_M = 0.15;
 const HOME_RADIUS_M = 0.5;
+const INSIDE_CORE_M = 1.5;
 const FOCUS_EXTENT_M = 0.35;
 const MIN_RADIUS_M = 0.1;
 const MAX_RADIUS_M = 30;
@@ -152,6 +153,7 @@ async function main(): Promise<void> {
     home.position.y -= HOME_DROP_M;
     home.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-forward.x, -forward.z));
     placeHome(root);
+    pivot.copy(home.position);
   };
 
   interface Pose {
@@ -164,17 +166,38 @@ async function main(): Promise<void> {
   const flyToPose = (to: Pose) => {
     flight = { start: performance.now(), from: pose(), to };
   };
+  const pivot = home.position.clone();
+  let inside = false;
+  const leaveInside = () => {
+    inside = false;
+    galaxyScene.hideNorth(false);
+  };
+  const enterInside = () => {
+    galaxyScene.focus(null);
+    select(null);
+    inside = true;
+    galaxyScene.hideNorth(true);
+    pivot.copy(head);
+    const scale = INSIDE_CORE_M / (galaxy.core || galaxy.radius * 0.1);
+    flyToPose({ position: head.clone(), quaternion: root.quaternion.clone(), scale });
+  };
   const goHome = () => {
+    leaveInside();
+    pivot.copy(home.position);
     galaxyScene.focus(null);
     flyToPose({ position: home.position.clone(), quaternion: home.quaternion.clone(), scale: homeScale });
   };
   const flyTo = (cluster: Cluster) => {
+    leaveInside();
+    pivot.copy(home.position);
     galaxyScene.focus(cluster);
     const scale = FOCUS_EXTENT_M / cluster.extent;
     const offset = new Vector3(cluster.x, cluster.y, cluster.z).applyQuaternion(root.quaternion).multiplyScalar(scale);
     flyToPose({ position: home.position.clone().sub(offset), quaternion: root.quaternion.clone(), scale });
   };
   const back = () => {
+    if (inside) return goHome();
+    if (galaxyScene.leaveIsolation()) return;
     const parent = galaxyScene.backTarget();
     if (galaxyScene.focused && parent) flyTo(parent);
     else goHome();
@@ -186,7 +209,7 @@ async function main(): Promise<void> {
           {
             sprite: textSprite([{ text: "North Star", color: NORTH_STAR_COLOR, weight: 600 }]),
             anchor: () => ({ x: 0, y: 0, z: 0 }),
-            show: () => galaxyScene.intro() >= 1,
+            show: galaxyScene.northShown,
             angle: LABEL_ANGLE,
             drop: 1,
             cluster: null as Cluster | null,
@@ -294,8 +317,10 @@ async function main(): Promise<void> {
     )[0];
     const entry = hit && labelEntries.find((e) => e.sprite === hit.object);
     if (entry) {
-      if (entry.cluster) flyTo(entry.cluster);
-      else if (north) openNote(north.id);
+      if (entry.cluster) {
+        if (!galaxyScene.toggleIsolation(entry.cluster)) flyTo(entry.cluster);
+      }
+      else enterInside();
       return;
     }
     const i = pickStar(origin, direction);
@@ -348,8 +373,8 @@ async function main(): Promise<void> {
   const rotateAbout = (from: Pose, turn: Quaternion, k = 1) => {
     root.quaternion.copy(turn).multiply(from.quaternion);
     root.position
-      .copy(home.position)
-      .add(from.position.clone().sub(home.position).applyQuaternion(turn).multiplyScalar(k));
+      .copy(pivot)
+      .add(from.position.clone().sub(pivot).applyQuaternion(turn).multiplyScalar(k));
   };
   const applyDrag = () => {
     if (twoHand) return;
