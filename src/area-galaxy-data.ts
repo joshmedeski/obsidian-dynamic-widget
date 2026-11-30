@@ -1,6 +1,6 @@
 import type { App, TFile } from "obsidian";
 import type { GalaxyNote } from "./area-galaxy";
-import type { GalaxyData } from "./area-galaxy-scene";
+import type { GalaxyData, GalaxyDataNote } from "./area-galaxy-scene";
 import { areasOf, getAllAreaFiles } from "./areas-hierarchy";
 import { isValidHex } from "./utils";
 
@@ -24,6 +24,25 @@ function kindOf(path: string): GalaxyNote["kind"] {
   if (path.startsWith(BRAIN_FOLDER)) return "brain";
   if (path.startsWith(DAYS_FOLDER)) return "day";
   return "note";
+}
+
+const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number): GalaxyDataNote => ({
+  id: file.path,
+  title: file.basename,
+  kind: kindOf(file.path),
+  person: file.path.startsWith(PEOPLE_FOLDER),
+  folder: file.path.includes("/") ? file.path.split("/")[0] : null,
+  areas: areasOf(app, file),
+  anchor,
+  words: file.stat.size / 6,
+  backlinks,
+});
+
+export function galaxyNote(app: App, path: string): GalaxyDataNote | null {
+  const file = app.vault.getFileByPath(path);
+  if (!file || file.extension !== "md" || path.startsWith(ASSETS_FOLDER)) return null;
+  const backlinks = Object.values(app.metadataCache.resolvedLinks).filter((targets) => path in targets).length;
+  return toNote(app, file, null, backlinks);
 }
 
 export function collectGalaxyData(app: App): GalaxyData {
@@ -62,17 +81,9 @@ export function collectGalaxyData(app: App): GalaxyData {
         path: file.path,
       };
     }),
-    notes: files.map((file) => ({
-      id: file.path,
-      title: file.basename,
-      kind: kindOf(file.path),
-      person: file.path.startsWith(PEOPLE_FOLDER),
-      folder: file.path.includes("/") ? file.path.split("/")[0] : null,
-      areas: areasOf(app, file),
-      anchor: anchorPaths.has(file.path) ? file.basename : null,
-      words: file.stat.size / 6,
-      backlinks: backlinks.get(file.path) ?? 0,
-    })),
+    notes: files.map((file) =>
+      toNote(app, file, anchorPaths.has(file.path) ? file.basename : null, backlinks.get(file.path) ?? 0),
+    ),
     links,
   };
 }

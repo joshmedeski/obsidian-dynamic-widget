@@ -26,9 +26,11 @@ import {
 import { createClouds } from "./area-galaxy-clouds";
 import { createNebula } from "./area-galaxy-nebula";
 
+export type GalaxyDataNote = GalaxyNote & { title: string; person?: boolean };
+
 export interface GalaxyData {
   areas: (GalaxyArea & { color: string | null; path: string })[];
-  notes: (GalaxyNote & { title: string; person?: boolean })[];
+  notes: GalaxyDataNote[];
   links: [number, number][];
 }
 
@@ -53,6 +55,10 @@ const PERSON_MIN_HALO = 0.15;
 const PERSON_SECOND_ORBIT = 0.75;
 const HALO_ROOM = 2;
 const INTRO_SECONDS = 1.6;
+const SPOT_DIM = 0.2;
+const SPOT_GROW = 2.5;
+const SPOT_EASE = 0.08;
+const SPARE_STARS = 500;
 const KIND_CODE = { note: 0, day: 0, brain: 1, north: 2 } as const;
 
 const f = (n: number) => n.toFixed(5);
@@ -60,6 +66,7 @@ const f = (n: number) => n.toFixed(5);
 const PLACE_GLSL = /* glsl */ `
 uniform float uSwirl;
 uniform float uIntro;
+uniform float uSpot;
 attribute vec3 aCenter;
 vec3 place(vec3 p) {
   vec3 o = p - aCenter;
@@ -80,6 +87,7 @@ attribute vec3 aColor;
 attribute float aDim;
 attribute float aHidden;
 attribute float aHalo;
+attribute float aSpot;
 attribute float aSize;
 attribute float aPhase;
 attribute float aKind;
@@ -98,12 +106,14 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float sprite = aKind > 1.5 ? ${f(NORTH_SPRITE_SCALE)} : 1.0;
   float room = 1.0 + ${f(HALO_ROOM)} * aHalo;
-  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * uScale / -mv.z);
+  float spot = uSpot * aSpot;
+  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * (1.0 + ${f(SPOT_GROW)} * spot) * uScale / -mv.z);
   vColor = aColor;
   vHalo = aHalo;
   vPhase = aPhase;
   vKind = aKind;
   vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : 0.75 + 0.25 * sin(uTime * 1.7 + aPhase);
+  vBright = mix(vBright * (1.0 - ${f(1 - SPOT_DIM)} * uSpot), 1.0, spot);
 }
 `;
 
@@ -234,6 +244,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     uIntro: { value: 0 },
     uScale: { value: 1 },
     uShowArchived: { value: 1 },
+    uSpot: { value: 0 },
   };
   let showArchived = true;
   let isolated: Cluster | null = null;
@@ -251,7 +262,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     (!isolated || inSubtree(star.area, isolated)) &&
     !(northHidden && star.kind === "north");
 
-  const n = galaxy.stars.length;
+  const n = galaxy.stars.length + SPARE_STARS;
   const positions = new Float32Array(n * 3);
   const centers = new Float32Array(n * 3);
   const colors = new Float32Array(n * 3);
@@ -261,6 +272,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   const dims = new Float32Array(n);
   const hidden = new Float32Array(n);
   const halos = new Float32Array(n);
+  const spots = new Float32Array(n);
+  const indexByPath = new Map(data.notes.map((note, i) => [note.id, i]));
   const weight = (b: number) => Math.log2(1 + b);
   const heaviest = Math.max(
     PERSON_MIN_BACKLINKS + 1,
@@ -269,7 +282,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   const color = new Color();
   const white = new Color(1, 1, 1);
   const grey = new Color(ARCHIVE_GREY);
-  galaxy.stars.forEach((star, i) => {
+  const writeStar = (star: Star, i: number) => {
     positions.set([star.x, star.y, star.z], i * 3);
     centers.set([star.center.x, star.center.y, star.center.z], i * 3);
     color.setStyle(starColor(star));
@@ -289,7 +302,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
               (weight(heaviest) - weight(PERSON_MIN_BACKLINKS)),
           )
         : 0;
-  });
+  };
+  galaxy.stars.forEach(writeStar);
 
   const starGeometry = new BufferGeometry();
   starGeometry.setAttribute("position", new BufferAttribute(positions, 3));
@@ -302,6 +316,9 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   const hiddenAttribute = new BufferAttribute(hidden, 1);
   starGeometry.setAttribute("aHidden", hiddenAttribute);
   starGeometry.setAttribute("aHalo", new BufferAttribute(halos, 1));
+  const spotAttribute = new BufferAttribute(spots, 1);
+  starGeometry.setAttribute("aSpot", spotAttribute);
+  starGeometry.setDrawRange(0, galaxy.stars.length);
   const points = new Points(
     starGeometry,
     new ShaderMaterial({
@@ -486,6 +503,29 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     return parent && !parent.archived ? parent : null;
   };
 
+  let spotlit: number | null = null;
+  const spotlight = (i: number | null) => {
+    if (spotlit !== null) spots[spotlit] = 0;
+    spotlit = i;
+    if (i !== null) spots[i] = 1;
+    spotAttribute.needsUpdate = true;
+  };
+
+  const addNote = (note: GalaxyDataNote): number | null => {
+    const i = galaxy.stars.length;
+    if (i >= n || indexByPath.has(note.id)) return indexByPath.get(note.id) ?? null;
+    const star = galaxy.starFor(note);
+    galaxy.stars.push(star);
+    data.notes.push(note);
+    neighbours.push([]);
+    indexByPath.set(note.id, i);
+    writeStar(star, i);
+    hidden[i] = (isolated && !inSubtree(star.area, isolated)) ? 1 : 0;
+    for (const attribute of Object.values(starGeometry.attributes)) attribute.needsUpdate = true;
+    starGeometry.setDrawRange(0, galaxy.stars.length);
+    return i;
+  };
+
   const describe = (i: number): { title: string; meta: string } => {
     const star = galaxy.stars[i];
     const note = data.notes[i];
@@ -537,6 +577,9 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     backTarget,
     describe,
     pathOf: (i: number) => data.notes[i].id,
+    indexOf: (path: string) => indexByPath.get(path) ?? null,
+    addNote,
+    spotlight,
     areaPath: (name: string) => areaByName.get(name)?.path ?? null,
     tick(swirling = true) {
       const now = performance.now();
@@ -545,6 +588,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
       uniforms.uSwirl.value = swirlTime;
       uniforms.uTime.value = elapsed();
       uniforms.uIntro.value = intro();
+      uniforms.uSpot.value += ((spotlit === null ? 0 : 1) - uniforms.uSpot.value) * SPOT_EASE;
     },
     dispose() {
       nebula.dispose();

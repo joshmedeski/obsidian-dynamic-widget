@@ -1,13 +1,19 @@
-import { ItemView, Platform, Scope, type WorkspaceLeaf } from "obsidian";
+import { type App, FileView, ItemView, Platform, Scope, type WorkspaceLeaf } from "obsidian";
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { type Cluster, type Vec3, spreadLabels } from "./area-galaxy";
-import { collectGalaxyData } from "./area-galaxy-data";
+import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
 import { BACKGROUND, FLY_SECONDS, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 import { openInTab } from "./utils";
 
 export const VIEW_TYPE_AREA_GALAXY = "area-galaxy-view";
+
+export function openNotePath(app: App): string | null | undefined {
+  const view = app.workspace.getMostRecentLeaf()?.view;
+  if (!view || view.getViewType() === VIEW_TYPE_AREA_GALAXY) return undefined;
+  return view instanceof FileView ? (view.file?.path ?? null) : null;
+}
 
 const FOV = 55;
 const DRAG_THRESHOLD_PX = 4;
@@ -134,6 +140,15 @@ export class AreaGalaxyView extends ItemView {
     button("⌂", "Home (H)", () => this.nav.home());
     const forwardButton = button("›", "Forward (])", () => this.nav.forward());
     const pauseButton = button("❚❚", "Pause (Space)", () => this.nav.pause());
+    let following = false;
+    const followButton = button("◎", "Follow the open note", () => {
+      following = !following;
+      followButton.toggleClass("is-active", following);
+      if (following) return lastPath !== undefined && followPath(lastPath);
+      followed = null;
+      galaxyScene.spotlight(null);
+      setHovered(hovered);
+    });
     const helpButton = button("?", "Controls (?)", () => this.nav.help());
     const help = this.contentEl.createDiv({ cls: "area-galaxy-help is-hidden" });
     help.createDiv({ cls: "area-galaxy-help-title", text: "Controls" });
@@ -205,20 +220,26 @@ export class AreaGalaxyView extends ItemView {
     };
     const pxPerWorld = (distance: number) => size.height / (2 * Math.tan((FOV * Math.PI) / 360) * distance);
 
-    const setHovered = (i: number | null, x = 0, y = 0) => {
-      if (i === null) {
-        tooltip.addClass("is-hidden");
-        renderer.domElement.style.cursor = "";
-      } else {
+    let tooltipFor: number | null = null;
+    const showTooltip = (i: number | null, x = 0, y = 0) => {
+      tooltip.toggleClass("is-hidden", i === null);
+      if (i === null) return;
+      if (i !== tooltipFor) {
         const { title, meta } = galaxyScene.describe(i);
         tooltip.empty();
         tooltip.createDiv({ cls: "area-galaxy-tooltip-title", text: title });
         if (meta) tooltip.createDiv({ cls: "area-galaxy-tooltip-meta", text: meta });
-        tooltip.style.transform = `translate(${x + 14}px, ${y + 14}px)`;
-        tooltip.removeClass("is-hidden");
-        renderer.domElement.style.cursor = "pointer";
       }
-      galaxyScene.highlight(i);
+      tooltipFor = i;
+      tooltip.style.transform = `translate(${x + 14}px, ${y + 14}px)`;
+    };
+    let hovered: number | null = null;
+    let followed: number | null = null;
+    const setHovered = (i: number | null, x = 0, y = 0) => {
+      hovered = i;
+      showTooltip(i, x, y);
+      renderer.domElement.style.cursor = i === null ? "" : "pointer";
+      galaxyScene.highlight(i ?? followed);
     };
 
     const pick = (x: number, y: number): number | null => {
@@ -293,6 +314,24 @@ export class AreaGalaxyView extends ItemView {
       show(stop);
       refreshNav();
     };
+    const followPath = (path: string | null) => {
+      const added = (p: string) => {
+        const note = galaxyNote(this.app, p);
+        return note ? galaxyScene.addNote(note) : null;
+      };
+      followed = path === null ? null : (galaxyScene.indexOf(path) ?? added(path));
+      galaxyScene.spotlight(followed);
+      setHovered(hovered);
+      if (followed === null) visit(HOME);
+    };
+    let lastPath = openNotePath(this.app);
+    const onOpen = () => {
+      const path = openNotePath(this.app);
+      if (path === undefined || path === lastPath) return;
+      lastPath = path;
+      if (following) followPath(path);
+    };
+    const leafRefs = [this.app.workspace.on("active-leaf-change", onOpen), this.app.workspace.on("file-open", onOpen)];
     let paused = false;
     this.nav = {
       back: () => {
@@ -407,6 +446,10 @@ export class AreaGalaxyView extends ItemView {
         pending = null;
         setHovered(pick(x, y), x, y);
       }
+      if (hovered === null && followed !== null) {
+        const p = project(galaxyScene.placed(galaxy.stars[followed]));
+        showTooltip(p.visible ? followed : null, p.x, p.y);
+      }
 
       placeLabels();
 
@@ -423,6 +466,7 @@ export class AreaGalaxyView extends ItemView {
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("dblclick", onDouble);
+      for (const ref of leafRefs) this.app.workspace.offref(ref);
       controls.dispose();
       galaxyScene.dispose();
       renderer.dispose();

@@ -35,7 +35,19 @@ const notes: GalaxyNote[] = [
 ];
 
 const galaxy = layoutGalaxy(areas, notes);
-assert.deepEqual(layoutGalaxy(areas, notes), galaxy, "layout is deterministic");
+assert.deepEqual(
+  { ...layoutGalaxy(areas, notes), starFor: null },
+  { ...galaxy, starFor: null },
+  "layout is deterministic",
+);
+notes.forEach((n, i) => assert.deepEqual(galaxy.starFor(n), galaxy.stars[i], "starFor places a note as the layout did"));
+{
+  const late = galaxy.starFor(note("late.md", ["Garden"]));
+  const garden = galaxy.clusters.find((c) => c.name === "Garden");
+  assert.deepEqual(late.center, { x: garden?.x, y: garden?.y, z: garden?.z }, "a late note joins its area");
+  assert.equal(galaxy.starFor(note("new.md", [])).area, null, "a late area-less note lands in the outer ring");
+  assert.equal(galaxy.starFor(note("Days/2099-01-01.md", [], { kind: "day" })).area, null, "a day in an unknown year lands in the ring");
+}
 
 const cluster = (name: string) => {
   const c = galaxy.clusters.find((c) => c.name === name);

@@ -1,5 +1,6 @@
 import type { Events, Plugin } from "obsidian";
-import { collectGalaxyData } from "./area-galaxy-data";
+import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
+import { openNotePath } from "./area-galaxy-view";
 
 const REST_PLUGIN_ID = "obsidian-local-rest-api";
 const REST_LOADED_EVENT = "obsidian-local-rest-api:loaded";
@@ -46,6 +47,11 @@ input, button { font: inherit; padding: 10px 14px; border-radius: 10px; border: 
 export function registerGalaxyRoutes(plugin: Plugin): void {
   const base = `/${plugin.manifest.id}/galaxy`;
   let api: RestApi | null = null;
+  let active: string | null = null;
+  const track = () => {
+    const path = openNotePath(plugin.app);
+    if (path !== undefined) active = path;
+  };
 
   const register = () => {
     api?.unregister();
@@ -61,10 +67,18 @@ export function registerGalaxyRoutes(plugin: Plugin): void {
     api.addPublicRoute(`${base}/version`).get(async (_req, res) => {
       res.type("text/plain").send(String((await plugin.app.vault.adapter.stat(script))?.mtime ?? 0));
     });
+    api.addRoute(`${base}/active`).get((_req, res) =>
+      res.json({ path: active, note: active ? galaxyNote(plugin.app, active) : null }),
+    );
     api.addRoute(`${base}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
   };
 
-  plugin.app.workspace.onLayoutReady(register);
+  plugin.app.workspace.onLayoutReady(() => {
+    track();
+    register();
+  });
+  plugin.registerEvent(plugin.app.workspace.on("active-leaf-change", track));
+  plugin.registerEvent(plugin.app.workspace.on("file-open", track));
   plugin.registerEvent((plugin.app.workspace as Events).on(REST_LOADED_EVENT, register));
   plugin.register(() => api?.unregister());
 }

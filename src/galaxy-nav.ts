@@ -52,6 +52,7 @@ export const CONTROLS: Control[] = [
   { verb: "Forward", meaning: "Undo a Back", desktop: "⇧⌫ or ]", vision: "Dock ›" },
   { verb: "Home", meaning: "Starting view", desktop: "H or double-click", vision: "Dock ⌂" },
   { verb: "Pause", meaning: "Freeze the swirl and spin", desktop: "Space", vision: "Dock ❚❚" },
+  { verb: "Follow", meaning: "Highlight the note open in Obsidian, dimming the rest", desktop: "◎ in the button bar", vision: "Dock ○ Follow" },
   { verb: "Menu", meaning: "Show or hide the controls", desktop: "Button bar, top right", vision: "Tap ☰ at the dock's left end" },
   { verb: "Help", meaning: "Show these controls", desktop: "?", vision: "Dock ?" },
 ];

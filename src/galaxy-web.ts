@@ -18,6 +18,7 @@ import {
   BACKGROUND,
   FLY_SECONDS,
   type GalaxyData,
+  type GalaxyDataNote,
   NORTH_STAR_COLOR,
   SKY_DISTANCE,
   WORLD_PER_SIZE,
@@ -45,6 +46,7 @@ const LABEL_PX = 64;
 const PICK_ANGLE = 0.02;
 const SPIN = 0.03;
 const RELOAD_POLL_MS = 1500;
+const FOLLOW_POLL_MS = 1000;
 const DRAG_RADIANS_PER_M = 5;
 const DRAG_THRESHOLD_M = 0.015;
 const PUSH_DEADZONE_M = 0.02;
@@ -322,6 +324,33 @@ async function main(): Promise<void> {
   const dockPlay = dockButton("▶ Play", () => {
     paused = false;
   });
+  let following = false;
+  let followed: string | null | undefined;
+  const follow = (path: string | null, note: GalaxyDataNote | null) => {
+    const i = path === null ? null : (galaxyScene.indexOf(path) ?? (note ? galaxyScene.addNote(note) : null));
+    galaxyScene.spotlight(i);
+    select(i);
+    if (i === null) visit(HOME);
+  };
+  setInterval(async () => {
+    if (!following) return;
+    const active = await fetch(`${base}/active`, { headers: auth, cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ path: string | null; note: GalaxyDataNote | null }>) : null))
+      .catch(() => null);
+    if (following && active && active.path !== followed) {
+      followed = active.path;
+      follow(active.path, active.note);
+    }
+  }, FOLLOW_POLL_MS);
+  const dockFollow = dockButton("○ Follow", () => {
+    following = true;
+    followed = undefined;
+  });
+  const dockFollowing = dockButton("● Following", () => {
+    following = false;
+    galaxyScene.spotlight(null);
+    select(null);
+  });
   let dockOpen = true;
   const dockToggle = dockButton("☰", () => {
     dockOpen = !dockOpen;
@@ -333,6 +362,7 @@ async function main(): Promise<void> {
     [dockButton("⌂ Home", () => visit(HOME))],
     [dockForward],
     [dockPause, dockPlay],
+    [dockFollow, dockFollowing],
     [
       dockButton("? Help", () => {
         helpCard.visible = !helpCard.visible;
@@ -367,6 +397,8 @@ async function main(): Promise<void> {
     for (const b of dockButtons) b.sprite.visible = dockOpen || b === dockToggle;
     dockPause.sprite.visible &&= !paused;
     dockPlay.sprite.visible &&= paused;
+    dockFollow.sprite.visible &&= !following;
+    dockFollowing.sprite.visible &&= following;
     const pressed = pressedTargets();
     for (const b of dockButtons) {
       const k = pressed.some((t) => t.kind === "dock" && t.button === b) ? LIT_SCALE : 1;

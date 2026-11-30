@@ -48,6 +48,7 @@ export interface Galaxy {
   clusters: Cluster[];
   stars: Star[];
   radius: number;
+  starFor: (note: GalaxyNote) => Star;
 }
 
 const RADIUS_PER_SQRT_NOTE = 6;
@@ -203,9 +204,8 @@ export function layoutGalaxy(
   givenNotes: GalaxyNote[],
 ): Galaxy {
   const givenNames = new Set(givenAreas.map((a) => a.name));
-  const dayNotes = new Set(
-    givenNotes.filter((n) => n.kind === "day" && n.anchor === null && !n.areas.some((a) => givenNames.has(a))),
-  );
+  const isLooseDay = (n: GalaxyNote) => n.kind === "day" && n.anchor === null && !n.areas.some((a) => givenNames.has(a));
+  const dayNotes = new Set(givenNotes.filter(isLooseDay));
   const years = [...new Set([...dayNotes].map((n) => yearOf(n.id)))].sort();
   const synthetic = new Set(years.length > 0 ? [DAYS, ...years] : []);
   const areas: GalaxyArea[] = [
@@ -216,8 +216,6 @@ export function layoutGalaxy(
 
   const parentOf = resolveParents(areas);
   const areaNames = new Set(areas.map((a) => a.name));
-  const filed = (note: GalaxyNote) => note.anchor !== null || note.areas.some((n) => areaNames.has(n));
-  const isUnsorted = (note: GalaxyNote) => note.kind === "note" && !filed(note);
 
   const brainCount = notes.filter((n) => n.kind === "brain").length;
   const core = brainCount === 0 ? 0 : Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(brainCount));
@@ -331,7 +329,9 @@ export function layoutGalaxy(
   const extent = reach();
   const ring = extent * RING_GAP + MIN_CLUSTER_RADIUS;
 
-  const stars = notes.map((note, i): Star => {
+  const starFor = (given: GalaxyNote): Star => {
+    const day = isLooseDay(given);
+    const note = day ? { ...given, areas: [yearOf(given.id)] } : given;
     const rand = seededRandom(hashSeed(note.id));
     const size = starSize(note.words, note.backlinks);
     if (note.kind === "north") {
@@ -359,22 +359,21 @@ export function layoutGalaxy(
       return { id: note.id, kind: "note", area: anchor.name, archived: anchor.archived, size, center, ...center };
     }
 
-    if (isUnsorted(note)) {
+    const all = [...new Set(note.areas)].flatMap((n) => clusters.get(n) ?? []);
+    const live = all.filter((c) => !c.archived);
+    const known = live.length > 0 ? live : all;
+    if (known.length === 0) {
       const dir = { x: gaussian(rand), y: gaussian(rand), z: gaussian(rand) };
       const dist = ring * (1 + RING_THICKNESS * rand()) / (len(dir) || 1);
       return { id: note.id, kind: "note", area: null, archived: true, size, center: origin, ...scale(dir, dist) };
     }
-
-    const all = [...new Set(note.areas)].flatMap((n) => clusters.get(n) ?? []);
-    const live = all.filter((c) => !c.archived);
-    const known = live.length > 0 ? live : all;
 
     const mean = (k: "x" | "y" | "z" | "radius") => known.reduce((s, c) => s + c[k], 0) / known.length;
     const center = { x: mean("x"), y: mean("y"), z: mean("z") };
     const sigma = mean("radius") * STAR_SPREAD;
     return {
       id: note.id,
-      kind: dayNotes.has(givenNotes[i]) ? "day" : "note",
+      kind: day ? "day" : "note",
       area: known[0].name,
       archived: known[0].archived,
       size,
@@ -383,9 +382,16 @@ export function layoutGalaxy(
       y: center.y + gaussian(rand) * sigma,
       z: center.z + gaussian(rand) * sigma,
     };
-  });
+  };
 
-  return { core, days, clusters: [...clusters.values()], stars, radius: ring * (1 + RING_THICKNESS) };
+  return {
+    core,
+    days,
+    clusters: [...clusters.values()],
+    stars: givenNotes.map(starFor),
+    radius: ring * (1 + RING_THICKNESS),
+    starFor,
+  };
 }
 
 export interface LabelBox {

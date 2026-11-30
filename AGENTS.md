@@ -213,6 +213,22 @@ clicking North Star steps inside (⌘-click opens the note). Pause stops the
 swirl and the auto-orbit or spin, twinkle keeps running. The focused label (and
 any hovered label on desktop) is a solid pill in its area colour.
 
+**Follow** (off by default; ◎ in the button bar, ○ Follow in the dock) tracks
+the note open in Obsidian: `spotlight` in the scene
+sets the `aSpot` star attribute while `uSpot` eases every other star to
+`SPOT_DIM` and the followed one up by `SPOT_GROW`, clouds dimming with it. Its
+title shows as the card (headset) or a pinned tooltip (desktop). The open note
+is `openNotePath`: the most recent main-area leaf's file, ignoring the galaxy
+tab itself. Following a note never moves the camera; a tab with no note
+(Home, Calendar, …) or a file that can't be a star clears the spotlight and
+goes Home. A note created after the galaxy opened is added on the spot:
+`starFor` (returned by `layoutGalaxy`) places it against the existing layout,
+and `addNote` writes it into one of `SPARE_STARS` slots reserved in the star
+buffers, so nothing else moves; reload once those run out. The desktop view
+listens to `active-leaf-change` and `file-open`; the headset polls the authed
+`galaxy/active` route every `FOLLOW_POLL_MS`, which returns the path and, from
+`galaxyNote`, the note's data, filled from the same events.
+
 ### Galaxy in WebXR
 
 The galaxy is split so both surfaces share one structure and UX:
