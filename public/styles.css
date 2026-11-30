@@ -1969,3 +1969,9 @@ h4.dynamic-widget-time-group-label:first-of-type {
   opacity: 0.5;
   color: color-mix(in srgb, var(--area-color, #fff) 45%, #8a90a0);
 }
+
+body.area-galaxy-active,
+body.area-galaxy-active .app-container {
+  background-image: none !important;
+  background-color: #05060a !important;
+}

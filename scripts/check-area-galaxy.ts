@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type Cluster, DAYS, type GalaxyNote, UNDATED, UNSORTED, layoutGalaxy, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
+import { type Cluster, DAYS, type GalaxyNote, UNDATED, layoutGalaxy, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
 
 const areas = [
   { name: "Life", parent: null },
@@ -50,7 +50,7 @@ const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number;
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const origin = { x: 0, y: 0, z: 0 };
 
-assert.equal(galaxy.clusters.length, areas.length + 1);
+assert.equal(galaxy.clusters.length, areas.length);
 assert.equal(cluster("Home").parent, "Life");
 assert.equal(cluster("Garden").root, "Life");
 assert.equal(cluster("A").parent, null, "cycles become roots");
@@ -98,13 +98,11 @@ const bridge = star("bridge.md");
 assert.ok(dist(bridge, cluster("Life")) < dist(cluster("Work"), cluster("Life")), "bridge sits between");
 assert.ok(dist(bridge, cluster("Work")) < dist(cluster("Work"), cluster("Life")));
 
-const unsorted = cluster(UNSORTED);
-assert.equal(star("loose.md").area, UNSORTED, "area-less notes join the unsorted sphere");
-assert.ok(dist(unsorted, origin) - unsorted.extent > galaxy.days, "unsorted sits outside the days");
-assert.ok(unsorted.y < 0, "unsorted hangs below the core like a brain stem");
-for (const c of galaxy.clusters.filter((c) => c.depth === 0 && c !== unsorted)) {
-  assert.ok(dist(c, unsorted) >= 0.85 * (c.extent + unsorted.extent) - 1e-9, `${c.name} leaves room for the stem`);
-}
+const loose = star("loose.md");
+assert.equal(loose.area, null, "area-less notes belong to no cluster");
+assert.ok(loose.archived, "area-less notes are muted");
+const sky = Math.max(...galaxy.clusters.map((c) => dist(c, origin) + c.extent));
+assert.ok(dist(loose, origin) > sky && dist(loose, origin) <= galaxy.radius + 1e-9, "area-less notes ring the sky");
 
 const areaNote = star("Areas/Work.md");
 assert.deepEqual([areaNote.x, areaNote.y, areaNote.z], [cluster("Work").x, cluster("Work").y, cluster("Work").z]);
@@ -164,7 +162,8 @@ console.log("area-galaxy: ok");
   assert.ok(!mixed.archived, "a live area outranks an archived one");
   assert.equal(mixed.area, "Work");
   assert.ok(!s("work0.md").archived);
-  assert.equal(s("loose.md").area, UNSORTED);
+  const reach = Math.max(...withArchive.clusters.map((c) => dist(c, origin) + c.extent));
+  assert.ok(dist(s("loose.md"), origin) > reach, "the unsorted ring sits outside the archive ring");
   console.log("area-galaxy archive: ok");
 }
 
@@ -203,7 +202,6 @@ console.log("area-galaxy: ok");
       ...Array.from({ length: 6 }, (_, i) => note(`Archives/a${i}.md`, [], { folder: "Archives" })),
       note("Inbox/filed.md", ["Life"], { folder: "Inbox" }),
     ],
-    { archivedFolders: ["Archives"] },
   );
   const at = (id: string) => {
     const x = g.stars.find((x) => x.id === id);
@@ -239,14 +237,10 @@ console.log("area-galaxy: ok");
   assert.equal(at("Days/filed.md").kind, "note");
 
   for (const id of ["Inbox/i0.md", "Events/e0.md", "Archives/a0.md", "loose.md"]) {
-    assert.equal(at(id).area, UNSORTED, `${id} joins the unsorted sphere`);
+    assert.ok(at(id).area === null && at(id).archived, `${id} joins the muted outer ring`);
   }
   assert.equal(at("Inbox/filed.md").area, "Life", "filed notes ignore their folder");
   assert.ok(!g.clusters.some((c) => c.name.endsWith("/")), "no per-folder clusters");
-  const unsorted = cl(UNSORTED);
-  assert.ok(dist(unsorted, origin) - unsorted.extent > g.days, "unsorted sits outside the day shell");
-  assert.ok(at("Archives/a0.md").archived, "archived unsorted notes are dimmed");
-  assert.ok(!at("Inbox/i0.md").archived);
   console.log("area-galaxy folders: ok");
 }
 

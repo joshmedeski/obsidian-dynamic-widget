@@ -283,7 +283,6 @@ export class AreaGalaxyView extends ItemView {
         archived: archived.has(file.basename),
       })),
       notes,
-      { archivedFolders: [ARCHIVES_FOLDER.slice(0, -1)] },
     );
     const clusterByName = new Map(galaxy.clusters.map((c) => [c.name, c]));
 
@@ -320,7 +319,7 @@ export class AreaGalaxyView extends ItemView {
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(FOV, 1, 0.5, galaxy.radius * (SKY_DISTANCE + 7));
-    const home = { camera: new Vector3(0, galaxy.radius * 0.175, galaxy.radius * 0.95), target: new Vector3() };
+    const home = { camera: new Vector3(0, galaxy.radius * 0.2, galaxy.radius * 1.1), target: new Vector3() };
     camera.position.copy(home.camera);
 
     const controls = new OrbitControls(camera, renderer.domElement);

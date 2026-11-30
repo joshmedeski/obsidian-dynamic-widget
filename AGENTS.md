@@ -159,9 +159,9 @@ parent. The **Archived** button hides their stars and labels. Area-less `Days/` 
 **Days** section placed like a top-level area (synthetic `Days` and year areas
 are added before layout), split into one sub-cluster per year
 (`yearOf` reads the `YYYY-MM-DD` in the path; others go to `Undated`), so the
-year labels appear once you click Days. Every other area-less note joins one
-**Unsorted** cluster hanging below the core like a brain stem; roots are pushed
-off it as an obstacle. A note counts as area-less when
+year labels appear once you click Days. Every other area-less note is scattered,
+grey and dim, in a thin outer ring around the whole sky (archive ring included);
+the **Archived** button hides it too. A note counts as area-less when
 none of its `areas:` names a known area.
 Star size comes from backlinks and word count (`file.stat.size / 6`, so no
 file reads are needed). Swirl, twinkle and the intro run in the shader. `swirl()`
@@ -172,7 +172,9 @@ children open, so you can drill down); `Escape` goes up one level, back to
 the home view from a top-level area, and double-click resets. Each frame,
 `spreadLabels` nudges colliding labels into free rows above or below their
 anchor (bigger, shallower areas keep their spot), preferring last frame's row so
-labels don't jump as the camera orbits. A faint seeded backdrop of `SKY_STARS` sits on a
+labels don't jump as the camera orbits. While the galaxy is the most recent main tab, `main.ts` puts
+`area-galaxy-active` on `body`, and `styles.css` uses it to drop the Dynamic
+Wallpapers image and paint the window the galaxy's background colour. A faint seeded backdrop of `SKY_STARS` sits on a
 sphere that follows the camera, so it never comes closer and can't be picked.
 The layout is computed once, when the
 view opens.

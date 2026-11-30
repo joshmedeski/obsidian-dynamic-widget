@@ -124,6 +124,16 @@ export default class DynamicWidgetPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('layout-change', replaceEmptyTabs));
     this.app.workspace.onLayoutReady(replaceEmptyTabs);
 
+    const syncGalaxyBackdrop = () =>
+      activeDocument.body.toggleClass(
+        'area-galaxy-active',
+        this.app.workspace.getMostRecentLeaf()?.view.getViewType() === VIEW_TYPE_AREA_GALAXY,
+      );
+    this.registerEvent(this.app.workspace.on('active-leaf-change', syncGalaxyBackdrop));
+    this.registerEvent(this.app.workspace.on('layout-change', syncGalaxyBackdrop));
+    this.app.workspace.onLayoutReady(syncGalaxyBackdrop);
+    this.register(() => activeDocument.body.removeClass('area-galaxy-active'));
+
     // Intercept private file opens
     this.registerEvent(
       this.app.workspace.on('file-open', (file) => {

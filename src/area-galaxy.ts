@@ -42,10 +42,6 @@ export interface Star extends Vec3 {
   archived: boolean;
 }
 
-export interface GalaxyOptions {
-  archivedFolders?: string[];
-}
-
 export interface Galaxy {
   core: number;
   days: number;
@@ -58,16 +54,14 @@ const RADIUS_PER_SQRT_NOTE = 6;
 const MIN_CLUSTER_RADIUS = 10;
 const PACKING = 0.85;
 const AFFINITY_PULL = 0.5;
-const OBSTACLE_STEP = 1.02;
-const STEM_DIRECTION = { x: 0, y: -0.85, z: -0.53 };
 const BRAIN_FISSURE = 0.2;
 const BRAIN_WIDTH = 0.55;
 const BRAIN_TOP = 0.6;
 const BRAIN_BOTTOM = 0.45;
 const BRAIN_LENGTH = 1;
 const STAR_SPREAD = 0.6;
-const HALO_GAP = 1.3;
-const HALO_THICKNESS = 0.12;
+const RING_GAP = 1.1;
+const RING_THICKNESS = 0.2;
 const CORE_GAP = 1.1;
 const ARCHIVE_GAP = 1.15;
 const NORTH_STAR_SIZE = 9;
@@ -148,33 +142,25 @@ function shellDirs(n: number, shape: Shape): Vec3[] {
   return Array.from({ length: n }, (_, i) => shape(fibonacciSphere(i, n)));
 }
 
-interface Obstacle extends Vec3 {
-  extent: number;
-}
-
 interface ShellFit {
   dirs: Vec3[];
   extents: number[];
   min: number;
   clear?: number;
   pack?: (i: number, j: number) => number;
-  obstacles?: Obstacle[];
 }
 
 const len = (v: Vec3) => Math.hypot(v.x, v.y, v.z);
 const sub = (a: Vec3, b: Vec3) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const scale = (v: Vec3, k: number) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
 
-function fitShell({ dirs, extents, min, clear = -Infinity, pack = () => PACKING, obstacles = [] }: ShellFit): number {
+function fitShell({ dirs, extents, min, clear = -Infinity, pack = () => PACKING }: ShellFit): number {
   if (dirs.length === 0) return 0;
   let r = min;
   dirs.forEach((a, i) => {
     r = Math.max(r, (clear + extents[i]) / len(a));
     for (let j = i + 1; j < dirs.length; j++) r = Math.max(r, (pack(i, j) * (extents[i] + extents[j])) / len(sub(a, dirs[j])));
   });
-  const blocked = () =>
-    obstacles.some((o) => dirs.some((d, i) => len(sub(scale(d, r), o)) < PACKING * (extents[i] + o.extent)));
-  while (r > 0 && blocked()) r *= OBSTACLE_STEP;
   return r;
 }
 
@@ -209,14 +195,12 @@ export function yearOf(id: string): string {
   return /(\d{4})-\d{2}-\d{2}/.exec(id)?.[1] ?? UNDATED;
 }
 
-export const UNSORTED = "Unsorted";
 export const DAYS = "Days";
 export const UNDATED = "Undated";
 
 export function layoutGalaxy(
   givenAreas: GalaxyArea[],
   givenNotes: GalaxyNote[],
-  options: GalaxyOptions = {},
 ): Galaxy {
   const givenNames = new Set(givenAreas.map((a) => a.name));
   const dayNotes = new Set(
@@ -234,7 +218,6 @@ export function layoutGalaxy(
   const areaNames = new Set(areas.map((a) => a.name));
   const filed = (note: GalaxyNote) => note.anchor !== null || note.areas.some((n) => areaNames.has(n));
   const isUnsorted = (note: GalaxyNote) => note.kind === "note" && !filed(note);
-  const archivedFolders = new Set(options.archivedFolders ?? []);
 
   const brainCount = notes.filter((n) => n.kind === "brain").length;
   const core = brainCount === 0 ? 0 : Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(brainCount));
@@ -248,7 +231,6 @@ export function layoutGalaxy(
     if (note.kind !== "note" && note.kind !== "day") continue;
     for (const name of new Set(note.areas)) if (direct.has(name)) direct.set(name, (direct.get(name) ?? 0) + 1);
   }
-  const unsortedCount = notes.filter(isUnsorted).length;
 
   const lineage = (name: string): string[] => {
     const chain: string[] = [];
@@ -280,7 +262,7 @@ export function layoutGalaxy(
 
   const kidsOf = (parent: string | null) =>
     (childrenOf.get(parent) ?? []).slice().sort((a, b) => extentOf(b) - extentOf(a) || a.localeCompare(b));
-  const shellFor = (kids: string[], shape: Shape, min: number, clear?: number, obstacles?: Obstacle[]) => {
+  const shellFor = (kids: string[], shape: Shape, min: number, clear?: number) => {
     const dirs = shellDirs(kids.length, shape);
     const order = arrange(kids, dirs, shared);
     const r = fitShell({
@@ -288,7 +270,6 @@ export function layoutGalaxy(
       extents: order.map(extentOf),
       min,
       clear,
-      obstacles,
       pack: (i, j) => PACKING * (1 - AFFINITY_PULL * share(order[i], order[j])),
     });
     return { order, dirs, r };
@@ -314,9 +295,8 @@ export function layoutGalaxy(
     root: string | null,
     shape: Shape = sphere,
     clear?: number,
-    obstacles?: Obstacle[],
   ) => {
-    const { order, dirs, r: shell } = shellFor(kids, shape, min, clear, obstacles);
+    const { order, dirs, r: shell } = shellFor(kids, shape, min, clear);
     order.forEach((name, i) => {
       const dir = dirs[i];
       const c: Cluster = {
@@ -336,39 +316,20 @@ export function layoutGalaxy(
       place(kidsOf(name), name, c, c.radius, depth + 1, root ?? name);
     });
   };
-  const unsortedRadius = sizeFor(unsortedCount);
-  const unsortedDistance = days * CORE_GAP + unsortedRadius;
-  const unsorted: Cluster | null =
-    unsortedCount === 0
-      ? null
-      : {
-          name: UNSORTED,
-          parent: null,
-          root: UNSORTED,
-          depth: 0,
-          radius: unsortedRadius,
-          extent: unsortedRadius,
-          archived: false,
-          folder: true,
-          ...scale(STEM_DIRECTION, unsortedDistance / len(STEM_DIRECTION)),
-        };
-  const stem = unsorted ? [unsorted] : [];
-
   const liveRoots = kidsOf(null).filter((n) => !archivedSelf.has(n));
   const archivedRoots = kidsOf(null).filter((n) => archivedSelf.has(n));
-  place(liveRoots, null, origin, 0, 0, null, brainShape, days * CORE_GAP, stem);
+  place(liveRoots, null, origin, 0, 0, null, brainShape, days * CORE_GAP);
 
   const reach = () => {
-    let r = unsorted ? unsortedDistance + unsortedRadius : days * CORE_GAP;
+    let r = days * CORE_GAP;
     for (const c of clusters.values()) r = Math.max(r, Math.hypot(c.x, c.y, c.z) + c.extent);
     return r;
   };
   if (archivedRoots.length > 0) {
-    place(archivedRoots, null, origin, 0, 0, null, brainShape, reach() * ARCHIVE_GAP, stem);
+    place(archivedRoots, null, origin, 0, 0, null, brainShape, reach() * ARCHIVE_GAP);
   }
-  if (unsorted) clusters.set(UNSORTED, unsorted);
   const extent = reach();
-  const halo = extent * HALO_GAP + MIN_CLUSTER_RADIUS;
+  const ring = extent * RING_GAP + MIN_CLUSTER_RADIUS;
 
   const stars = notes.map((note, i): Star => {
     const rand = seededRandom(hashSeed(note.id));
@@ -398,20 +359,10 @@ export function layoutGalaxy(
       return { id: note.id, kind: "note", area: anchor.name, archived: anchor.archived, size, center, ...center };
     }
 
-    if (isUnsorted(note) && unsorted) {
-      const center = { x: unsorted.x, y: unsorted.y, z: unsorted.z };
-      const sigma = unsorted.radius * STAR_SPREAD;
-      return {
-        id: note.id,
-        kind: "note",
-        area: UNSORTED,
-        archived: note.folder !== null && archivedFolders.has(note.folder),
-        size,
-        center,
-        x: center.x + gaussian(rand) * sigma,
-        y: center.y + gaussian(rand) * sigma,
-        z: center.z + gaussian(rand) * sigma,
-      };
+    if (isUnsorted(note)) {
+      const dir = { x: gaussian(rand), y: gaussian(rand), z: gaussian(rand) };
+      const dist = ring * (1 + RING_THICKNESS * rand()) / (len(dir) || 1);
+      return { id: note.id, kind: "note", area: null, archived: true, size, center: origin, ...scale(dir, dist) };
     }
 
     const all = [...new Set(note.areas)].flatMap((n) => clusters.get(n) ?? []);
@@ -434,7 +385,7 @@ export function layoutGalaxy(
     };
   });
 
-  return { core, days, clusters: [...clusters.values()], stars, radius: halo * (1 + 3 * HALO_THICKNESS) };
+  return { core, days, clusters: [...clusters.values()], stars, radius: ring * (1 + RING_THICKNESS) };
 }
 
 export interface LabelBox {
