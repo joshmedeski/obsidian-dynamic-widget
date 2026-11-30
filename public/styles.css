@@ -1905,7 +1905,6 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .area-galaxy-label.depth-0 {
   font-size: var(--font-ui-medium);
   font-weight: 600;
-  text-transform: uppercase;
 }
 
 .area-galaxy-label.is-north {
@@ -1951,10 +1950,15 @@ h4.dynamic-widget-time-group-label:first-of-type {
   color: #c9cedb;
 }
 
+.area-galaxy-label:hover,
 .area-galaxy-label.is-focused {
   opacity: 1;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--area-color, #fff);
+  color: #05060a;
+  font-weight: 700;
+  text-shadow: none;
 }
 
 .area-galaxy-label.is-folder {
@@ -1974,4 +1978,56 @@ body.area-galaxy-active,
 body.area-galaxy-active .app-container {
   background-image: none !important;
   background-color: #05060a !important;
+}
+
+.area-galaxy-controls {
+  position: absolute;
+  top: var(--size-4-3);
+  right: var(--size-4-3);
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.area-galaxy-controls .area-galaxy-toggle {
+  position: static;
+  min-width: 2.2em;
+}
+
+.area-galaxy-help {
+  position: absolute;
+  top: calc(var(--size-4-3) * 2 + 2em);
+  right: var(--size-4-3);
+  max-width: 34rem;
+  padding: var(--size-4-3);
+  border-radius: var(--radius-m);
+  background: rgba(10, 12, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #c9cedb;
+  font-size: var(--font-ui-smaller);
+}
+
+.area-galaxy-help.is-hidden {
+  display: none;
+}
+
+.area-galaxy-help-title {
+  font-weight: 600;
+  margin-bottom: var(--size-4-2);
+  color: #e6e8ef;
+}
+
+.area-galaxy-help th {
+  text-align: left;
+  padding-right: var(--size-4-3);
+  color: #e6e8ef;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.area-galaxy-help td {
+  padding: 2px var(--size-4-3) 2px 0;
+}
+
+.area-galaxy-help-meaning {
+  color: #6b7080;
 }

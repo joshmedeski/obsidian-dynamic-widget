@@ -24,6 +24,7 @@ import {
   createGalaxyScene,
   ease,
 } from "./area-galaxy-scene";
+import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 
 const KEY_STORAGE = "area-galaxy-api-key";
 const HOME_DISTANCE_M = 1.1;
@@ -34,8 +35,8 @@ const FOCUS_EXTENT_M = 0.35;
 const MIN_RADIUS_M = 0.1;
 const MAX_RADIUS_M = 30;
 const SKY_M = 60;
-const LABEL_ANGLE = 0.022;
-const LABEL_ANGLE_TOP = 0.03;
+const LABEL_ANGLE = 0.018;
+const LABEL_ANGLE_TOP = 0.024;
 const LABEL_FADE_NEAR = -0.2;
 const LABEL_FADE_FAR = 0.6;
 const LABEL_MIN_M = 0.08;
@@ -43,8 +44,19 @@ const LABEL_EASE = 0.2;
 const LABEL_PX = 64;
 const PICK_ANGLE = 0.02;
 const SPIN = 0.03;
+const RELOAD_POLL_MS = 1500;
 const DRAG_RADIANS_PER_M = 5;
 const DRAG_THRESHOLD_M = 0.015;
+const PUSH_DEADZONE_M = 0.02;
+const PUSH_GAIN = 3;
+const DOCK_DISTANCE_M = 0.6;
+const DOCK_DROP_M = 0.55;
+const DOCK_HEIGHT_M = 0.018;
+const DOCK_GAP_M = 0.012;
+const DOCK_DISABLED = 0.3;
+const HELP_LINE_M = 0.018;
+const LIT_SCALE = 1.35;
+const LIT_TEXT = "#05060a";
 
 function apiKey(): string | null {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("key");
@@ -67,7 +79,7 @@ function askForKey(message: string): void {
   document.body.appendChild(form);
 }
 
-function textSprite(lines: { text: string; color: string; weight: number }[]): Sprite {
+function textSprite(lines: { text: string; color: string; weight: number }[], pill?: string): Sprite {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
   const font = (weight: number) => `${weight} ${LABEL_PX * 0.75}px system-ui, sans-serif`;
@@ -77,15 +89,21 @@ function textSprite(lines: { text: string; color: string; weight: number }[]): S
       return ctx.measureText(l.text).width;
     }),
   );
-  canvas.width = Math.ceil(width + LABEL_PX * 0.5);
+  canvas.width = Math.ceil(width + LABEL_PX * (pill ? 1 : 0.5));
   canvas.height = LABEL_PX * lines.length;
+  if (pill) {
+    ctx.fillStyle = pill;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, canvas.width, canvas.height, canvas.height / 2);
+    ctx.fill();
+  }
   lines.forEach((l, i) => {
     ctx.font = font(l.weight);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.shadowColor = "#000";
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = l.color;
+    ctx.shadowBlur = pill ? 0 : 8;
+    ctx.fillStyle = pill ? LIT_TEXT : l.color;
     ctx.fillText(l.text, canvas.width / 2, LABEL_PX * (i + 0.5));
   });
   const texture = new CanvasTexture(canvas);
@@ -99,11 +117,43 @@ function textSprite(lines: { text: string; color: string; weight: number }[]): S
   return sprite;
 }
 
+function showPageHelp(): void {
+  const details = document.createElement("details");
+  details.className = "help";
+  details.open = true;
+  const summary = document.createElement("summary");
+  summary.textContent = "How to move around in Vision Pro";
+  const table = document.createElement("table");
+  for (const c of CONTROLS) {
+    const row = table.insertRow();
+    row.insertCell().textContent = c.verb;
+    row.insertCell().textContent = c.vision;
+    row.insertCell().textContent = c.meaning;
+  }
+  details.append(summary, table);
+  document.body.appendChild(details);
+}
+
+function watchForRebuilds(base: string): void {
+  const version = () =>
+    fetch(`${base}/version`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.text() : null))
+      .catch(() => null);
+  void version().then((loaded) => {
+    setInterval(async () => {
+      const current = await version();
+      if (loaded && current && current !== loaded) location.reload();
+    }, RELOAD_POLL_MS);
+  });
+}
+
 async function main(): Promise<void> {
   const key = apiKey();
   if (!key) return askForKey("Paste the Local REST API key from Obsidian's settings.");
   const auth = { Authorization: `Bearer ${key}` };
-  const response = await fetch(`${location.pathname.replace(/\/$/, "")}/data`, { headers: auth });
+  const base = location.pathname.replace(/\/$/, "");
+  watchForRebuilds(base);
+  const response = await fetch(`${base}/data`, { headers: auth });
   if (response.status === 401 || response.status === 403) {
     localStorage.removeItem(KEY_STORAGE);
     return askForKey("That key was rejected. Paste the current one.");
@@ -119,10 +169,11 @@ async function main(): Promise<void> {
   renderer.xr.enabled = true;
   document.body.appendChild(renderer.domElement);
   document.body.appendChild(VRButton.createButton(renderer));
+  showPageHelp();
 
-  const galaxyScene = createGalaxyScene(data, renderer.getPixelRatio());
+  const galaxyScene = createGalaxyScene(data, renderer);
   const { galaxy, uniforms, sky, root, north } = galaxyScene;
-  const homeScale = HOME_RADIUS_M / galaxy.radius;
+  let homeScale = HOME_RADIUS_M / galaxy.radius;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, SKY_M * 2);
@@ -154,6 +205,7 @@ async function main(): Promise<void> {
     home.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-forward.x, -forward.z));
     placeHome(root);
     pivot.copy(home.position);
+    placeDock(head, forward);
   };
 
   interface Pose {
@@ -195,43 +247,132 @@ async function main(): Promise<void> {
     const offset = new Vector3(cluster.x, cluster.y, cluster.z).applyQuaternion(root.quaternion).multiplyScalar(scale);
     flyToPose({ position: home.position.clone().sub(offset), quaternion: root.quaternion.clone(), scale });
   };
-  const back = () => {
-    if (inside) return goHome();
-    if (galaxyScene.leaveIsolation()) return;
-    const parent = galaxyScene.backTarget();
-    if (galaxyScene.focused && parent) flyTo(parent);
-    else goHome();
+  const show = (stop: Stop) => {
+    if (stop.kind === "home") return goHome();
+    if (stop.kind === "inside") return enterInside();
+    const cluster = galaxyScene.clusterByName.get(stop.area);
+    if (!cluster) return goHome();
+    flyTo(cluster);
+    galaxyScene.isolate(stop.kind === "isolate" ? cluster : null);
   };
+  const trail = createTrail();
+  const visit = (stop: Stop) => {
+    trail.visit(stop);
+    show(stop);
+  };
+  let paused = false;
 
+  const labelEntry = (
+    text: string,
+    color: string,
+    weight: number,
+    anchor: () => { x: number; y: number; z: number },
+    show: () => boolean,
+    angle: number,
+    drop: number,
+    cluster: Cluster | null,
+  ) => {
+    const lit = textSprite([{ text, color, weight: 700 }], color);
+    lit.renderOrder = 11;
+    return { sprite: textSprite([{ text, color, weight }]), lit, anchor, show, angle, drop, cluster };
+  };
   const labelEntries = [
     ...(north
-      ? [
-          {
-            sprite: textSprite([{ text: "North Star", color: NORTH_STAR_COLOR, weight: 600 }]),
-            anchor: () => ({ x: 0, y: 0, z: 0 }),
-            show: galaxyScene.northShown,
-            angle: LABEL_ANGLE,
-            drop: 1,
-            cluster: null as Cluster | null,
-          },
-        ]
+      ? [labelEntry("North Star", NORTH_STAR_COLOR, 600, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, LABEL_ANGLE, 1, null)]
       : []),
-    ...galaxyScene.labelClusters.map((cluster) => ({
-      sprite: textSprite([
-        {
-          text: cluster.depth === 0 ? cluster.name.toUpperCase() : cluster.name,
-          color: galaxyScene.colorOf(cluster.name),
-          weight: cluster.depth === 0 ? 600 : 400,
-        },
-      ]),
-      anchor: () => galaxyScene.anchor(cluster),
-      show: () => galaxyScene.labelShown(cluster),
-      angle: cluster.depth === 0 ? LABEL_ANGLE_TOP : LABEL_ANGLE,
-      drop: 0,
-      cluster: cluster as Cluster | null,
-    })),
+    ...galaxyScene.labelClusters.map((cluster) =>
+      labelEntry(
+        cluster.name,
+        galaxyScene.colorOf(cluster.name),
+        cluster.depth === 0 ? 600 : 400,
+        () => galaxyScene.anchor(cluster),
+        () => galaxyScene.labelShown(cluster),
+        cluster.depth === 0 ? LABEL_ANGLE_TOP : LABEL_ANGLE,
+        0,
+        cluster,
+      ),
+    ),
   ];
-  for (const e of labelEntries) scene.add(e.sprite);
+  type LabelEntry = (typeof labelEntries)[number];
+  for (const e of labelEntries) scene.add(e.sprite, e.lit);
+
+  const dockButton = (text: string, action: () => void) => {
+    const sprite = textSprite([{ text, color: "#e6e8ef", weight: 600 }]);
+    sprite.material.opacity = 1;
+    scene.add(sprite);
+    return { sprite, action };
+  };
+  const helpCard = textSprite(
+    CONTROLS.map((c) => ({ text: `${c.verb} · ${c.vision}`, color: "#c9cedb", weight: 400 })),
+  );
+  helpCard.material.opacity = 1;
+  helpCard.visible = false;
+  scene.add(helpCard);
+  const dockBack = dockButton("‹ Back", () => {
+    const stop = trail.back();
+    if (stop) show(stop);
+  });
+  const dockForward = dockButton("Forward ›", () => {
+    const stop = trail.forward();
+    if (stop) show(stop);
+  });
+  const dockPause = dockButton("❚❚ Pause", () => {
+    paused = true;
+  });
+  const dockPlay = dockButton("▶ Play", () => {
+    paused = false;
+  });
+  let dockOpen = true;
+  const dockToggle = dockButton("☰", () => {
+    dockOpen = !dockOpen;
+    if (!dockOpen) helpCard.visible = false;
+  });
+  const dockSlots = [
+    [dockToggle],
+    [dockBack],
+    [dockButton("⌂ Home", () => visit(HOME))],
+    [dockForward],
+    [dockPause, dockPlay],
+    [
+      dockButton("? Help", () => {
+        helpCard.visible = !helpCard.visible;
+      }),
+    ],
+  ];
+  const dockButtons = dockSlots.flat();
+  const placeDock = (eye: Vector3, forward: Vector3) => {
+    const right = new Vector3(-forward.z, 0, forward.x);
+    const anchor = eye.clone().addScaledVector(forward, DOCK_DISTANCE_M);
+    anchor.y -= DOCK_DROP_M;
+    const widths = dockSlots.map((slot) => Math.max(...slot.map((b) => DOCK_HEIGHT_M * (b.sprite.userData.aspect as number))));
+    const total = widths.reduce((a, b) => a + b, 0) + DOCK_GAP_M * (widths.length - 1);
+    let x = -total / 2;
+    dockSlots.forEach((slot, i) => {
+      for (const b of slot) {
+        b.sprite.position.copy(anchor).addScaledVector(right, x + widths[i] / 2);
+        b.sprite.scale.set(DOCK_HEIGHT_M * (b.sprite.userData.aspect as number), DOCK_HEIGHT_M, 1);
+        b.sprite.userData.base = b.sprite.scale.clone();
+      }
+      x += widths[i] + DOCK_GAP_M;
+    });
+    const lines = helpCard.userData.lines as number;
+    helpCard.scale.set(HELP_LINE_M * lines * (helpCard.userData.aspect as number), HELP_LINE_M * lines, 1);
+    helpCard.position.copy(anchor);
+    helpCard.position.y += DOCK_HEIGHT_M + (HELP_LINE_M * lines) / 2;
+  };
+  placeDock(new Vector3(), new Vector3(0, 0, -1));
+  const refreshDock = () => {
+    dockBack.sprite.material.opacity = trail.canBack() ? 1 : DOCK_DISABLED;
+    dockForward.sprite.material.opacity = trail.canForward() ? 1 : DOCK_DISABLED;
+    for (const b of dockButtons) b.sprite.visible = dockOpen || b === dockToggle;
+    dockPause.sprite.visible &&= !paused;
+    dockPlay.sprite.visible &&= paused;
+    const pressed = pressedTargets();
+    for (const b of dockButtons) {
+      const k = pressed.some((t) => t.kind === "dock" && t.button === b) ? LIT_SCALE : 1;
+      b.sprite.scale.copy(b.sprite.userData.base as Vector3).multiplyScalar(k);
+    }
+  };
 
   let selected: number | null = null;
   let card: Sprite | null = null;
@@ -274,6 +415,11 @@ async function main(): Promise<void> {
       const target = e.show() && d > LABEL_MIN_M ? fade : 0;
       e.sprite.material.opacity += (target - e.sprite.material.opacity) * LABEL_EASE;
       e.sprite.visible = e.sprite.material.opacity > 0.02;
+      const lit = e.show() && (pressedTargets().some((t) => t.kind === "label" && t.entry === e) || isCurrent(e));
+      e.lit.position.copy(e.sprite.position);
+      sizeSprite(e.lit, e.lit.position, e.angle * LIT_SCALE);
+      e.lit.material.opacity += ((lit ? 1 : 0) - e.lit.material.opacity) * LABEL_EASE * 2;
+      e.lit.visible = e.lit.material.opacity > 0.02;
     }
     if (card && selected !== null) {
       const p = galaxyScene.placed(galaxy.stars[selected]);
@@ -308,28 +454,59 @@ async function main(): Promise<void> {
     });
     return best;
   };
-  const tap = (origin: Vector3, direction: Vector3) => {
+  type Target = { kind: "dock"; button: (typeof dockButtons)[number] } | { kind: "help" } | { kind: "label"; entry: LabelEntry };
+  const targetAt = (origin: Vector3, direction: Vector3): Target | null => {
     raycaster.set(origin, direction);
     raycaster.camera = xrCamera();
-    const hit = raycaster.intersectObjects(
-      labelEntries.filter((e) => e.sprite.visible).map((e) => e.sprite),
-      false,
-    )[0];
-    const entry = hit && labelEntries.find((e) => e.sprite === hit.object);
-    if (entry) {
-      if (entry.cluster) {
-        if (!galaxyScene.toggleIsolation(entry.cluster)) flyTo(entry.cluster);
-      }
-      else enterInside();
+    const objects = [
+      ...dockButtons.map((b) => b.sprite),
+      helpCard,
+      ...labelEntries.flatMap((e) => [e.sprite, e.lit]),
+    ].filter((o) => o.visible);
+    const hit = raycaster.intersectObjects(objects, false)[0]?.object;
+    if (!hit) return null;
+    if (hit === helpCard) return { kind: "help" };
+    const button = dockButtons.find((b) => b.sprite === hit);
+    if (button) return { kind: "dock", button };
+    const entry = labelEntries.find((e) => e.sprite === hit || e.lit === hit);
+    return entry ? { kind: "label", entry } : null;
+  };
+  const isCurrent = (e: LabelEntry) => (e.cluster ? galaxyScene.focused === e.cluster : inside);
+  const pressedTargets = () => hands.flatMap((h) => (h.pinching && !h.gestured && h.target ? [h.target] : []));
+  const tap = (origin: Vector3, direction: Vector3) => {
+    const target = targetAt(origin, direction);
+    if (target?.kind === "help") {
+      helpCard.visible = false;
+      return;
+    }
+    if (target?.kind === "dock") return target.button.action();
+    if (target?.kind === "label") {
+      const cluster = target.entry.cluster;
+      if (!cluster) return visit({ kind: "inside" });
+      const isolating = galaxyScene.focused === cluster && galaxyScene.isolated !== cluster;
+      visit({ kind: isolating ? "isolate" : "focus", area: cluster.name });
       return;
     }
     const i = pickStar(origin, direction);
     if (i !== null && i === selected) openNote(galaxyScene.pathOf(i));
     else if (i !== null) select(i);
-    else if (selected !== null) select(null);
-    else back();
+    else select(null);
   };
 
+  interface Drag {
+    start: Vector3;
+    from: Pose;
+    pivot: Vector3;
+    home: Vector3;
+    homeScale: number;
+  }
+  const startDrag = (grip: Group): Drag => ({
+    start: grip.getWorldPosition(new Vector3()),
+    from: pose(),
+    pivot: pivot.clone(),
+    home: home.position.clone(),
+    homeScale,
+  });
   const hands = [0, 1].map((index) => {
     const ray = renderer.xr.getController(index);
     const grip = renderer.xr.getControllerGrip(index);
@@ -340,14 +517,16 @@ async function main(): Promise<void> {
       gestured: false,
       origin: new Vector3(),
       direction: new Vector3(),
-      drag: null as { start: Vector3; from: Pose } | null,
+      drag: null as Drag | null,
+      target: null as Target | null,
     };
     ray.addEventListener("selectstart", () => {
       hand.pinching = true;
       hand.gestured = false;
-      hand.drag = { start: grip.getWorldPosition(new Vector3()), from: pose() };
+      hand.drag = startDrag(grip);
       ray.getWorldPosition(hand.origin);
       hand.direction.set(0, 0, -1).applyQuaternion(ray.getWorldQuaternion(new Quaternion()));
+      hand.target = targetAt(hand.origin, hand.direction);
       if (hands.every((h) => h.pinching)) startTwoHand();
     });
     ray.addEventListener("selectend", () => {
@@ -355,7 +534,7 @@ async function main(): Promise<void> {
       hand.drag = null;
       if (twoHand) {
         twoHand = null;
-        for (const h of hands) if (h.pinching) h.drag = { start: h.grip.getWorldPosition(new Vector3()), from: pose() };
+        for (const h of hands) if (h.pinching) h.drag = startDrag(h.grip);
       }
       if (!hand.gestured) tap(hand.origin, hand.direction);
     });
@@ -384,12 +563,26 @@ async function main(): Promise<void> {
     if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
     hand.gestured = true;
     flight = null;
-    const right = new Vector3(1, 0, 0).applyQuaternion(xrCamera().getWorldQuaternion(new Quaternion()));
+    const facing = xrCamera().getWorldQuaternion(new Quaternion());
+    const right = new Vector3(1, 0, 0).applyQuaternion(facing);
     right.y = 0;
     right.normalize();
+    const forward = new Vector3(0, 0, -1).applyQuaternion(facing);
     const yaw = new Quaternion().setFromAxisAngle(up, delta.dot(right) * DRAG_RADIANS_PER_M);
     const pitch = new Quaternion().setFromAxisAngle(right, -delta.y * DRAG_RADIANS_PER_M);
+    pivot.copy(hand.drag.pivot);
     rotateAbout(hand.drag.from, yaw.multiply(pitch));
+    const push = delta.dot(forward);
+    const reach = Math.sign(push) * Math.max(0, Math.abs(push) - PUSH_DEADZONE_M);
+    const from = hand.drag.from.scale;
+    const k =
+      Math.min(MAX_RADIUS_M / galaxy.radius, Math.max(MIN_RADIUS_M / galaxy.radius, from * Math.exp(reach * PUSH_GAIN))) / from;
+    const away = (p: Vector3) => p.sub(head).multiplyScalar(k).add(head);
+    away(root.position);
+    root.scale.setScalar(from * k);
+    away(pivot.copy(hand.drag.pivot));
+    away(home.position.copy(hand.drag.home));
+    homeScale = hand.drag.homeScale * k;
   };
   const spin = (dt: number) => {
     if (flight || hands.some((h) => h.pinching)) return;
@@ -431,8 +624,9 @@ async function main(): Promise<void> {
     const now = performance.now();
     const dt = (now - last) / 1000;
     last = now;
-    galaxyScene.tick();
-    spin(dt);
+    galaxyScene.tick(!inside && !paused);
+    if (!inside && !paused) spin(dt);
+    refreshDock();
 
     if (flight) {
       const t = ease((now - flight.start) / 1000 / FLY_SECONDS);

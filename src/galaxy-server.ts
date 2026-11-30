@@ -31,6 +31,12 @@ const page = (script: string) => `<!doctype html>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; color: #e6e8ef; font: 16px system-ui, sans-serif; }
 canvas { display: block; }
 form { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; }
+.help { position: fixed; left: 16px; bottom: 16px; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 12px; background: rgba(10, 12, 20, 0.85); border: 1px solid #333a4a; font-size: 14px; }
+.help summary { cursor: pointer; font-weight: 600; }
+.help table { margin-top: 8px; border-collapse: collapse; }
+.help td { padding: 3px 12px 3px 0; vertical-align: top; }
+.help td:first-child { font-weight: 600; white-space: nowrap; }
+.help td:last-child { color: #8a90a0; }
 input, button { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid #333a4a; background: #11141d; color: inherit; }
 </style>
 </head>
@@ -48,9 +54,12 @@ export function registerGalaxyRoutes(plugin: Plugin): void {
     api = rest?.getPublicApi(plugin.manifest) ?? null;
     if (!api) return;
     api.addPublicRoute(base).get((_req, res) => res.type("html").send(page(`${base}.js`)));
+    const script = `${plugin.manifest.dir}/galaxy.js`;
     api.addPublicRoute(`${base}.js`).get(async (_req, res) => {
-      const script = await plugin.app.vault.adapter.read(`${plugin.manifest.dir}/galaxy.js`);
-      res.type("application/javascript").send(script);
+      res.type("application/javascript").send(await plugin.app.vault.adapter.read(script));
+    });
+    api.addPublicRoute(`${base}/version`).get(async (_req, res) => {
+      res.type("text/plain").send(String((await plugin.app.vault.adapter.stat(script))?.mtime ?? 0));
     });
     api.addRoute(`${base}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
   };

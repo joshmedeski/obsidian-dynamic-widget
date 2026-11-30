@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type Cluster, DAYS, type GalaxyNote, UNDATED, layoutGalaxy, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
+import { CONTROLS, createTrail } from "../src/galaxy-nav.ts";
 
 const areas = [
   { name: "Life", parent: null },
@@ -313,4 +314,25 @@ console.log("area-galaxy: ok");
   );
   console.log("area-galaxy affinity: ok");
 }
+}
+
+{
+  const trail = createTrail();
+  assert.equal(trail.current().kind, "home");
+  assert.ok(!trail.canBack() && !trail.canForward());
+  trail.visit({ kind: "focus", area: "Tech" });
+  trail.visit({ kind: "focus", area: "Tech" });
+  trail.visit({ kind: "isolate", area: "Tech" });
+  trail.visit({ kind: "inside" });
+  assert.deepEqual(trail.back(), { kind: "isolate", area: "Tech" }, "back steps one stop");
+  assert.deepEqual(trail.back(), { kind: "focus", area: "Tech" }, "repeat visits don't stack");
+  assert.deepEqual(trail.forward(), { kind: "isolate", area: "Tech" }, "forward undoes back");
+  trail.visit({ kind: "focus", area: "Life" });
+  assert.ok(!trail.canForward(), "a new visit drops the forward stops");
+  assert.equal(trail.back()?.kind, "isolate");
+  assert.equal(trail.back()?.kind, "focus");
+  assert.equal(trail.back()?.kind, "home");
+  assert.equal(trail.back(), null, "nothing before home");
+  assert.ok(CONTROLS.every((c) => c.verb && c.desktop && c.vision), "every control has both inputs");
+  console.log("galaxy nav: ok");
 }

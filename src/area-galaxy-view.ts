@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { type Cluster, type Vec3, spreadLabels } from "./area-galaxy";
 import { collectGalaxyData } from "./area-galaxy-data";
 import { BACKGROUND, FLY_SECONDS, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
+import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 import { openInTab } from "./utils";
 
 export const VIEW_TYPE_AREA_GALAXY = "area-galaxy-view";
@@ -14,6 +15,8 @@ const PICK_MIN_PX = 6;
 const LABEL_GAP_PX = 4;
 const LABEL_EASE = 0.25;
 const NORTH_LABEL_DROP_PX = 22;
+const NORTH_VIEW_CORES = 2;
+const INSIDE_CORES = 0.5;
 
 interface Flight {
   start: number;
@@ -26,15 +29,25 @@ interface Flight {
 export class AreaGalaxyView extends ItemView {
   private teardown: () => void = () => {};
   private resize: () => void = () => {};
-  private back: () => void = () => {};
+  private nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {} };
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
-    this.scope = new Scope(this.app.scope);
-    this.scope.register([], "Escape", () => {
-      this.back();
-      return false;
-    });
+    const scope = new Scope(this.app.scope);
+    const bind = (modifiers: ("Shift")[], key: string, action: keyof AreaGalaxyView["nav"]) =>
+      scope.register(modifiers, key, () => {
+        this.nav[action]();
+        return false;
+      });
+    bind([], "Escape", "back");
+    bind([], "Backspace", "back");
+    bind([], "[", "back");
+    bind(["Shift"], "Backspace", "forward");
+    bind([], "]", "forward");
+    bind([], "h", "home");
+    bind([], " ", "pause");
+    bind(["Shift"], "?", "help");
+    this.scope = scope;
   }
 
   getViewType(): string {
@@ -82,7 +95,7 @@ export class AreaGalaxyView extends ItemView {
     renderer.setClearColor(BACKGROUND);
     container.appendChild(renderer.domElement);
 
-    const galaxyScene = createGalaxyScene(collectGalaxyData(this.app), renderer.getPixelRatio());
+    const galaxyScene = createGalaxyScene(collectGalaxyData(this.app), renderer);
     const { galaxy, uniforms, sky, north } = galaxyScene;
 
     const scene = new Scene();
@@ -93,8 +106,8 @@ export class AreaGalaxyView extends ItemView {
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.autoRotate = !Platform.isMobile;
     controls.autoRotateSpeed = 0.25;
+    let orbiting = !Platform.isMobile;
     controls.minDistance = 2;
     controls.maxDistance = galaxy.radius * 6;
 
@@ -104,13 +117,35 @@ export class AreaGalaxyView extends ItemView {
       el.toggleClass("is-archived", cluster.archived);
       el.style.setProperty("--area-color", galaxyScene.colorOf(cluster.name));
       el.addEventListener("click", (e) => {
-        if (e.metaKey || e.ctrlKey) this.openPath(galaxyScene.areaPath(cluster.name));
-        else if (!galaxyScene.toggleIsolation(cluster)) flyTo(cluster);
+        if (e.metaKey || e.ctrlKey) return this.openPath(galaxyScene.areaPath(cluster.name));
+        const area = cluster.name;
+        const isolating = galaxyScene.focused === cluster && galaxyScene.isolated !== cluster;
+        visit(isolating ? { kind: "isolate", area } : { kind: "focus", area });
       });
       return { el, cluster };
     });
+    const bar = this.contentEl.createDiv({ cls: "area-galaxy-controls" });
+    const button = (text: string, title: string, onClick: () => void) => {
+      const b = bar.createEl("button", { cls: "area-galaxy-toggle", text, attr: { "aria-label": title, title } });
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    const backButton = button("‹", "Back (Esc)", () => this.nav.back());
+    button("⌂", "Home (H)", () => this.nav.home());
+    const forwardButton = button("›", "Forward (])", () => this.nav.forward());
+    const pauseButton = button("❚❚", "Pause (Space)", () => this.nav.pause());
+    const helpButton = button("?", "Controls (?)", () => this.nav.help());
+    const help = this.contentEl.createDiv({ cls: "area-galaxy-help is-hidden" });
+    help.createDiv({ cls: "area-galaxy-help-title", text: "Controls" });
+    const table = help.createEl("table");
+    for (const c of CONTROLS) {
+      const row = table.createEl("tr");
+      row.createEl("th", { text: c.verb });
+      row.createEl("td", { text: c.desktop });
+      row.createEl("td", { cls: "area-galaxy-help-meaning", text: c.meaning });
+    }
     if (galaxyScene.hasArchived) {
-      const toggle = this.contentEl.createEl("button", { cls: "area-galaxy-toggle is-active", text: "Archived" });
+      const toggle = bar.createEl("button", { cls: "area-galaxy-toggle is-active", text: "Archived" });
       toggle.addEventListener("click", () => {
         galaxyScene.setShowArchived(!galaxyScene.showArchived);
         toggle.toggleClass("is-active", galaxyScene.showArchived);
@@ -118,7 +153,10 @@ export class AreaGalaxyView extends ItemView {
       });
     }
     const northLabel = north ? labelLayer.createDiv({ cls: "area-galaxy-label is-north", text: "North Star" }) : null;
-    northLabel?.addEventListener("click", () => this.openPath(north?.id ?? null));
+    northLabel?.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey) this.openPath(north?.id ?? null);
+      else visit({ kind: "inside" });
+    });
 
     let flight: Flight | null = null;
     const startFlight = (target: Vector3, cameraPos: Vector3) => {
@@ -129,10 +167,11 @@ export class AreaGalaxyView extends ItemView {
         fromCamera: camera.position.clone(),
         toCamera: cameraPos,
       };
-      controls.autoRotate = false;
+      orbiting = false;
     };
     const focus = (cluster: Cluster | null) => {
       galaxyScene.focus(cluster);
+      galaxyScene.hideNorth(false);
       for (const { el, cluster: c } of labels) el.toggleClass("is-focused", c === cluster);
     };
     const flyTo = (cluster: Cluster) => {
@@ -228,15 +267,58 @@ export class AreaGalaxyView extends ItemView {
     const goHome = () => {
       focus(null);
       startFlight(home.target.clone(), home.camera.clone());
-      controls.autoRotate = !Platform.isMobile;
+      orbiting = !Platform.isMobile;
     };
-    const onDouble = goHome;
-    this.back = () => {
-      if (!galaxyScene.focused || galaxyScene.leaveIsolation()) return;
-      const parent = galaxyScene.backTarget();
-      if (parent) flyTo(parent);
-      else goHome();
+    const stepInside = () => {
+      focus(null);
+      galaxyScene.hideNorth(true);
+      const dir = camera.position.clone().sub(controls.target).normalize();
+      startFlight(new Vector3(), dir.multiplyScalar(galaxy.core * INSIDE_CORES));
     };
+    const show = (stop: Stop) => {
+      if (stop.kind === "home") return goHome();
+      if (stop.kind === "inside") return stepInside();
+      const cluster = galaxyScene.clusterByName.get(stop.area);
+      if (!cluster) return goHome();
+      flyTo(cluster);
+      galaxyScene.isolate(stop.kind === "isolate" ? cluster : null);
+    };
+    const trail = createTrail();
+    const refreshNav = () => {
+      backButton.toggleClass("is-active", trail.canBack());
+      forwardButton.toggleClass("is-active", trail.canForward());
+    };
+    const visit = (stop: Stop) => {
+      trail.visit(stop);
+      show(stop);
+      refreshNav();
+    };
+    let paused = false;
+    this.nav = {
+      back: () => {
+        const stop = trail.back();
+        if (stop) show(stop);
+        refreshNav();
+      },
+      forward: () => {
+        const stop = trail.forward();
+        if (stop) show(stop);
+        refreshNav();
+      },
+      home: () => visit(HOME),
+      pause: () => {
+        paused = !paused;
+        pauseButton.setText(paused ? "▶" : "❚❚");
+        pauseButton.toggleClass("is-active", paused);
+      },
+      help: () => {
+        const open = help.hasClass("is-hidden");
+        help.toggleClass("is-hidden", !open);
+        helpButton.toggleClass("is-active", open);
+      },
+    };
+    refreshNav();
+    const onDouble = () => this.nav.home();
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointerup", onUp);
@@ -307,7 +389,9 @@ export class AreaGalaxyView extends ItemView {
     };
 
     const frame = () => {
-      galaxyScene.tick();
+      const inNorthView = camera.position.length() <= galaxy.core * NORTH_VIEW_CORES;
+      controls.autoRotate = orbiting && !inNorthView && !paused;
+      galaxyScene.tick(!inNorthView && !paused);
 
       if (flight) {
         const t = ease((performance.now() - flight.start) / 1000 / FLY_SECONDS);
@@ -344,7 +428,7 @@ export class AreaGalaxyView extends ItemView {
       renderer.dispose();
       this.teardown = () => {};
       this.resize = () => {};
-      this.back = () => {};
+      this.nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {} };
     };
   }
 }

@@ -7,6 +7,7 @@ import {
   LineSegments,
   Points,
   ShaderMaterial,
+  type WebGLRenderer,
 } from "three";
 import {
   type Cluster,
@@ -22,6 +23,8 @@ import {
   seededRandom,
   swirl,
 } from "./area-galaxy";
+import { createClouds } from "./area-galaxy-clouds";
+import { createNebula } from "./area-galaxy-nebula";
 
 export interface GalaxyData {
   areas: (GalaxyArea & { color: string | null; path: string })[];
@@ -55,12 +58,12 @@ const KIND_CODE = { note: 0, day: 0, brain: 1, north: 2 } as const;
 const f = (n: number) => n.toFixed(5);
 
 const PLACE_GLSL = /* glsl */ `
-uniform float uTime;
+uniform float uSwirl;
 uniform float uIntro;
 attribute vec3 aCenter;
 vec3 place(vec3 p) {
   vec3 o = p - aCenter;
-  float a = uTime * ${f(SWIRL_SPEED)} / (1.0 + length(o) / ${f(SWIRL_FALLOFF)});
+  float a = uSwirl * ${f(SWIRL_SPEED)} / (1.0 + length(o) / ${f(SWIRL_FALLOFF)});
   float c = cos(a);
   float s = sin(a);
   vec3 q = aCenter + vec3(o.x * c - o.z * s, o.y, o.x * s + o.z * c);
@@ -70,6 +73,7 @@ vec3 place(vec3 p) {
 
 const STAR_VERTEX = /* glsl */ `
 ${PLACE_GLSL}
+uniform float uTime;
 uniform float uScale;
 uniform float uShowArchived;
 attribute vec3 aColor;
@@ -197,7 +201,8 @@ function fallbackColor(name: string): string {
 
 export type GalaxyScene = ReturnType<typeof createGalaxyScene>;
 
-export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
+export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
+  const pixelRatio = renderer.getPixelRatio();
   const galaxy: Galaxy = layoutGalaxy(data.areas, data.notes);
   const clusterByName = new Map(galaxy.clusters.map((c) => [c.name, c]));
   const areaByName = new Map(data.areas.map((a) => [a.name, a]));
@@ -225,6 +230,7 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
 
   const uniforms = {
     uTime: { value: 0 },
+    uSwirl: { value: 0 },
     uIntro: { value: 0 },
     uScale: { value: 1 },
     uShowArchived: { value: 1 },
@@ -349,6 +355,8 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
     p.renderOrder = -1;
     return p;
   })();
+  const nebula = createNebula(renderer, galaxy.radius * SKY_DISTANCE * 0.98);
+  sky.add(nebula.mesh);
 
   const lineMaterial = (hex: string, opacity: number) =>
     new ShaderMaterial({
@@ -383,7 +391,8 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
   linkLines.frustumCulled = false;
 
   const root = new Group();
-  root.add(points, constellation, linkLines);
+  const clouds = createClouds(galaxy, colorOf, PLACE_GLSL, uniforms);
+  root.add(clouds.mesh, points, constellation, linkLines);
 
   const neighbours: number[][] = galaxy.stars.map(() => []);
   for (const [a, b] of data.links) {
@@ -415,8 +424,10 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
   const startedAt = performance.now();
   const elapsed = () => (performance.now() - startedAt) / 1000;
   const intro = () => Math.min(1, elapsed() / INTRO_SECONDS);
+  let swirlTime = 0;
+  let lastTick = performance.now();
   const placed = (star: Star): Vec3 => {
-    const p = swirl(star, star.center, elapsed());
+    const p = swirl(star, star.center, swirlTime);
     const k = ease(intro());
     return { x: p.x * k, y: p.y * k, z: p.z * k };
   };
@@ -437,6 +448,7 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
     });
     hiddenAttribute.needsUpdate = true;
     constellation.visible = isolated === null && !northHidden;
+    clouds.showOnly(isolated?.root ?? null);
     highlight(null);
   };
   const isolate = (cluster: Cluster | null) => {
@@ -513,6 +525,10 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
       return focused;
     },
     focus,
+    get isolated() {
+      return isolated;
+    },
+    isolate,
     toggleIsolation,
     leaveIsolation,
     labelShown,
@@ -522,11 +538,17 @@ export function createGalaxyScene(data: GalaxyData, pixelRatio: number) {
     describe,
     pathOf: (i: number) => data.notes[i].id,
     areaPath: (name: string) => areaByName.get(name)?.path ?? null,
-    tick() {
+    tick(swirling = true) {
+      const now = performance.now();
+      if (swirling) swirlTime += (now - lastTick) / 1000;
+      lastTick = now;
+      uniforms.uSwirl.value = swirlTime;
       uniforms.uTime.value = elapsed();
       uniforms.uIntro.value = intro();
     },
     dispose() {
+      nebula.dispose();
+      clouds.dispose();
       for (const obj of [sky, points, constellation, linkLines]) {
         obj.geometry.dispose();
         (obj.material as ShaderMaterial).dispose();

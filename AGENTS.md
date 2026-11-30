@@ -172,14 +172,14 @@ file reads are needed). People (`Relationships/`, flagged `person` by
 core, and from `PERSON_SECOND_ORBIT` up a second crossing orbit, so the
 heaviest people read as small atoms. Swirl, twinkle and the intro run in the shader. `swirl()`
 in the layout module mirrors the GLSL so that CPU picking matches what is drawn;
-change both together. Only top-level labels show by default; clicking an area
+change both together. Once the camera is within `NORTH_VIEW_CORES` brain-core radii of
+the North Star, both the swirl (its clock pauses, so stars don't jump on
+leaving) and the camera auto-orbit stop. Only top-level labels show by default; clicking an area
 label flies to it and reveals its children's labels (and keeps every ancestor's
-children open, so you can drill down); `Escape` goes up one level, back to
-the home view from a top-level area, and double-click resets. Clicking the label of the
+children open, so you can drill down). Clicking the label of the
 area you're already focused on isolates it (`isolate` in the scene, an
 `aHidden` star attribute): every star, label and the North Star constellation
-outside its subtree is hidden, the sky backdrop stays, and `Escape` (or
-clicking it again) leaves isolation before going up a level. Drilling further
+outside its subtree is hidden, the sky backdrop stays. Drilling further
 inside keeps it; focusing anything outside clears it. Each frame,
 `spreadLabels` nudges colliding labels into free rows above or below their
 anchor (bigger, shallower areas keep their spot), preferring last frame's row so
@@ -187,8 +187,31 @@ labels don't jump as the camera orbits. While the galaxy is the most recent main
 `area-galaxy-active` on `body`, and `styles.css` uses it to drop the Dynamic
 Wallpapers image and paint the window the galaxy's background colour. A faint seeded backdrop of `SKY_STARS` sits on a
 sphere that follows the camera, so it never comes closer and can't be picked.
+Behind it, `src/area-galaxy-nebula.ts` paints a nebula sky: domain-warped 3D
+noise sampled by view direction, in a purple → navy → teal gradient, baked once
+at load into a half-float cube map (`NEBULA_RESOLUTION`) and shown on a sphere
+parented to the sky, so it costs one texture lookup per pixel afterwards.
+`NEBULA_SEED` picks the sky, `NEBULA_STRENGTH` its brightness.
+`src/area-galaxy-clouds.ts` adds gas around each live top-level area: up to
+`MAX_CLOUDS_PER_AREA` camera-facing quads per area (`MAX_CLOUDS` overall),
+placed on a seeded sample of that area's stars, tinted with the area colour,
+sized from its extent, and textured from a noise atlas built once in JS. They
+use the same `place()` swirl as the stars, fade out as you get close
+(`CLOUD_NEAR_FADE`), and isolation shows only the isolated area's root.
+`CLOUD_OPACITY` is the main knob.
 The layout is computed once, when the
 view opens.
+
+Navigation is shared through `src/galaxy-nav.ts` (pure, tested): every Focus,
+Isolate, Step inside and Home is a `Stop` pushed onto a browser-like trail, and
+Back/Forward walk it (a new visit drops the forward stops). `CONTROLS` is the
+one vocabulary table: the Obsidian **?** panel shows its `desktop` column, the
+web page's pre-VR card and the headset's help card show its `vision` column, so
+add or rename a control there, never in a shell. Obsidian keys: Esc/⌫/[ back,
+⇧⌫/] forward, H home, Space pause, ? help, plus the button bar top-right;
+clicking North Star steps inside (⌘-click opens the note). Pause stops the
+swirl and the auto-orbit or spin, twinkle keeps running. The focused label (and
+any hovered label on desktop) is a solid pill in its area colour.
 
 ### Galaxy in WebXR
 
@@ -209,10 +232,16 @@ separate bundle — never import it from plugin code, it runs on import.
 
 `galaxy-server.ts` registers routes through Local REST API's extension API:
 `/obsidian-dynamic-widget/galaxy` (page) and `galaxy.js` are public, and
-`galaxy/data` needs the API key. The page takes the key once from
+`galaxy/data` needs the API key. The page polls the public `galaxy/version` (the
+`galaxy.js` mtime) and reloads when it changes, so `npm run dev:web` live-reloads
+the headset; a reload ends the immersive session, so tap Enter VR again. The page takes the key once from
 `#key=…` or a form and keeps it in `localStorage`. Pinching a star selects it,
 pinching it again opens the note on the Mac (`POST /open/…`), pinching a label
-drills in, pinching empty space goes back, a one-hand pinch-drag rotates
+drills in, pinching empty space only deselects, a one-hand pinch-drag rotates
+(and pushing or pulling the pinch along your view, past `PUSH_DEADZONE_M`,
+scales the galaxy about your head by `exp(push × PUSH_GAIN)`, so it moves
+farther and bigger or closer and smaller at the same apparent size; the home
+pose moves with it, so Home and later gestures keep the new distance)
 (around the point in front of you, so a focused area stays put), and two hands
 scale and rotate. The galaxy spins slowly (`SPIN`) except while a hand is
 pinching or a flight is running. Every gesture and the spin pivot on `home.position`, the
@@ -222,8 +251,14 @@ Pinching the **North Star** label (headset only; desktop still opens the note)
 hides the North Star (`hideNorth` in the scene) and flies the galaxy so its
 origin sits at your head, scaled so the Brain ring is `INSIDE_CORE_M` away and
 the rest of the sky surrounds you. Gestures and the spin then pivot on your
-head; pinching empty space flies back out to the home view.
-visionOS gives no gaze hover, so selection does the job hover does on desktop.
+head; the dock's Back or Home brings you out.
+visionOS gives no gaze hover, so feedback starts at the pinch: whatever a
+pinch's ray lands on (label or dock button) lights up as a pill, or grows,
+until release, and dragging past `DRAG_THRESHOLD_M` cancels it. The focused
+label stays lit. A small dock of sprite buttons (☰ · Back · Home · Forward ·
+Pause/Play · Help) floats `DOCK_DISTANCE_M` ahead and `DOCK_DROP_M` below the head, placed
+with the home pose when the session starts. ☰, always the leftmost, collapses
+the dock to itself (and closes the help card).
 
 WebXR needs HTTPS, so the headset reaches it through `tailscale serve`, with
 only these two paths exposed on the tailnet:

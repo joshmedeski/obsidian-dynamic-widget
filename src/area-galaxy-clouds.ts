@@ -1,0 +1,237 @@
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  RGBAFormat,
+  ShaderMaterial,
+  type IUniform,
+} from "three";
+import { type Galaxy, type Star, hashSeed, seededRandom } from "./area-galaxy";
+
+const CLOUDS_PER_SQRT_STAR = 1.2;
+const MAX_CLOUDS_PER_AREA = 24;
+const MAX_CLOUDS = 180;
+const CLOUD_SIZE_MIN = 0.45;
+const CLOUD_SIZE_RANGE = 0.5;
+const CLOUD_OPACITY = 0.12;
+const CLOUD_NEAR_FADE = 0.6;
+const TILE_PX = 256;
+
+function hash2(x: number, y: number, seed: number): number {
+  const s = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function valueNoise(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed);
+  const b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed);
+  const d = hash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function fbm(x: number, y: number, seed: number): number {
+  let v = 0;
+  let a = 0.5;
+  for (let i = 0; i < 5; i++) {
+    v += a * valueNoise(x, y, seed);
+    x = x * 2.03 + 11.3;
+    y = y * 2.03 + 7.7;
+    a *= 0.5;
+  }
+  return v;
+}
+
+function cloudAtlas(): DataTexture {
+  const size = TILE_PX * 2;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let tile = 0; tile < 4; tile++) {
+    const ox = (tile % 2) * TILE_PX;
+    const oy = Math.floor(tile / 2) * TILE_PX;
+    for (let y = 0; y < TILE_PX; y++) {
+      for (let x = 0; x < TILE_PX; x++) {
+        const u = x / TILE_PX - 0.5;
+        const v = y / TILE_PX - 0.5;
+        const wx = fbm(u * 3 + 1.7, v * 3 + 9.2, tile + 1);
+        const wy = fbm(u * 3 + 8.3, v * 3 + 2.8, tile + 1);
+        const n = fbm(u * 4 + wx * 1.5, v * 4 + wy * 1.5, tile + 5);
+        const r = Math.hypot(u, v) * 2;
+        const falloff = Math.max(0, 1 - r) ** 1.6;
+        const density = Math.max(0, Math.min(1, (n - 0.3) * 2.2)) * falloff;
+        const i = ((oy + y) * size + ox + x) * 4;
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+        pixels[i + 3] = Math.round(density * 255);
+      }
+    }
+  }
+  const texture = new DataTexture(pixels, size, size, RGBAFormat);
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+];
+
+export function createClouds(
+  galaxy: Galaxy,
+  colorOf: (area: string) => string,
+  placeGlsl: string,
+  uniforms: Record<string, IUniform>,
+) {
+  const clusterByName = new Map(galaxy.clusters.map((c) => [c.name, c]));
+  const byRoot = new Map<string, Star[]>();
+  for (const star of galaxy.stars) {
+    if (star.archived || star.kind !== "note" || !star.area) continue;
+    const root = clusterByName.get(star.area)?.root;
+    if (!root || clusterByName.get(root)?.archived) continue;
+    const list = byRoot.get(root) ?? [];
+    list.push(star);
+    byRoot.set(root, list);
+  }
+
+  interface Cloud {
+    star: Star;
+    root: string;
+    size: number;
+    angle: number;
+    tile: number;
+  }
+  const clouds: Cloud[] = [];
+  for (const [root, stars] of byRoot) {
+    const extent = clusterByName.get(root)?.extent ?? 0;
+    const rand = seededRandom(hashSeed(`cloud:${root}`));
+    const count = Math.min(MAX_CLOUDS_PER_AREA, Math.round(CLOUDS_PER_SQRT_STAR * Math.sqrt(stars.length)));
+    for (let i = 0; i < count; i++) {
+      clouds.push({
+        star: stars[Math.floor(rand() * stars.length)],
+        root,
+        size: extent * (CLOUD_SIZE_MIN + CLOUD_SIZE_RANGE * rand()),
+        angle: rand() * Math.PI * 2,
+        tile: Math.floor(rand() * 4),
+      });
+    }
+  }
+  const kept = clouds.sort((a, b) => b.size - a.size).slice(0, MAX_CLOUDS);
+
+  const n = kept.length * 4;
+  const position = new Float32Array(n * 3);
+  const center = new Float32Array(n * 3);
+  const corner = new Float32Array(n * 2);
+  const color = new Float32Array(n * 3);
+  const size = new Float32Array(n);
+  const angle = new Float32Array(n);
+  const tile = new Float32Array(n);
+  const hidden = new Float32Array(n);
+  const index: number[] = [];
+  const tint = new Color();
+  kept.forEach((cloud, c) => {
+    tint.setStyle(colorOf(cloud.root));
+    CORNERS.forEach(([x, y], k) => {
+      const v = c * 4 + k;
+      position.set([cloud.star.x, cloud.star.y, cloud.star.z], v * 3);
+      center.set([cloud.star.center.x, cloud.star.center.y, cloud.star.center.z], v * 3);
+      corner.set([x, y], v * 2);
+      color.set([tint.r, tint.g, tint.b], v * 3);
+      size[v] = cloud.size;
+      angle[v] = cloud.angle;
+      tile[v] = cloud.tile;
+    });
+    index.push(c * 4, c * 4 + 1, c * 4 + 2, c * 4, c * 4 + 2, c * 4 + 3);
+  });
+
+  const geometry = new BufferGeometry();
+  geometry.setIndex(index);
+  geometry.setAttribute("position", new BufferAttribute(position, 3));
+  geometry.setAttribute("aCenter", new BufferAttribute(center, 3));
+  geometry.setAttribute("aCorner", new BufferAttribute(corner, 2));
+  geometry.setAttribute("aColor", new BufferAttribute(color, 3));
+  geometry.setAttribute("aSize", new BufferAttribute(size, 1));
+  geometry.setAttribute("aAngle", new BufferAttribute(angle, 1));
+  geometry.setAttribute("aTile", new BufferAttribute(tile, 1));
+  const hiddenAttribute = new BufferAttribute(hidden, 1);
+  geometry.setAttribute("aHidden", hiddenAttribute);
+
+  const atlas = cloudAtlas();
+  const material = new ShaderMaterial({
+    uniforms: { ...uniforms, uAtlas: { value: atlas } },
+    vertexShader: /* glsl */ `
+${placeGlsl}
+attribute vec2 aCorner;
+attribute vec3 aColor;
+attribute float aSize;
+attribute float aAngle;
+attribute float aTile;
+attribute float aHidden;
+varying vec2 vUv;
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  if (aHidden > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float worldSize = aSize * length(modelMatrix[0].xyz);
+  vec4 mv = modelViewMatrix * vec4(place(position), 1.0);
+  float c = cos(aAngle);
+  float s = sin(aAngle);
+  mv.xy += mat2(c, -s, s, c) * aCorner * worldSize;
+  gl_Position = projectionMatrix * mv;
+  vUv = (aCorner * 0.5 + 0.5) * 0.5 + vec2(mod(aTile, 2.0), floor(aTile / 2.0)) * 0.5;
+  vColor = aColor;
+  vAlpha = ${CLOUD_OPACITY.toFixed(4)} * uIntro * smoothstep(0.0, ${CLOUD_NEAR_FADE.toFixed(3)}, -mv.z / worldSize);
+}
+`,
+    fragmentShader: /* glsl */ `
+uniform sampler2D uAtlas;
+varying vec2 vUv;
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  float a = texture2D(uAtlas, vUv).a * vAlpha;
+  if (a < 0.002) discard;
+  gl_FragColor = vec4(vColor, a);
+}
+`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  });
+
+  const mesh = new Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -0.5;
+
+  return {
+    mesh,
+    showOnly(root: string | null) {
+      kept.forEach((cloud, c) => {
+        hidden.fill(root !== null && cloud.root !== root ? 1 : 0, c * 4, c * 4 + 4);
+      });
+      hiddenAttribute.needsUpdate = true;
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+      atlas.dispose();
+    },
+  };
+}
