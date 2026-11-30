@@ -1,0 +1,180 @@
+import { Color, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { VRButton } from "three/examples/jsm/webxr/VRButton.js";
+import {
+  BACKGROUND,
+  CAMERA_FAR,
+  EYE,
+  LOOK,
+  type RecordRoomData,
+  type RoomAlbum,
+  createRecordRoom,
+  describe,
+} from "./record-room-scene";
+import { type Panel, connect, textPanel } from "./web-shell";
+
+const DRAG_THRESHOLD_M = 0.015;
+const DRAG_THRESHOLD_PX = 4;
+const WALK_GAIN = 4;
+const CARD_ANGLE = 0.03;
+
+async function main(): Promise<void> {
+  const connection = await connect<RecordRoomData>();
+  if (!connection) return;
+  const { data, auth, base, openNote } = connection;
+
+  const renderer = new WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType("local-floor");
+  document.body.appendChild(renderer.domElement);
+  document.body.appendChild(VRButton.createButton(renderer));
+
+  const room = createRecordRoom(data, async (path) => {
+    const response = await fetch(`${base}/cover?path=${encodeURIComponent(path)}`, { headers: auth });
+    if (!response.ok) throw new Error(`Cover ${response.status}`);
+    return response.arrayBuffer();
+  });
+  const { root } = room;
+  const scene = new Scene();
+  scene.background = new Color(BACKGROUND);
+  scene.add(root);
+
+  const camera = new PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, CAMERA_FAR);
+  camera.position.set(EYE.x, EYE.y, EYE.z);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(LOOK.x, LOOK.y, LOOK.z);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.enableZoom = false;
+  controls.rotateSpeed = -0.4;
+  window.addEventListener("resize", () => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  });
+
+  const head = new Vector3();
+  const forward = new Vector3(0, 0, -1);
+  const up = new Vector3(0, 1, 0);
+  const xrCamera = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
+  const standAtEye = () => {
+    const cam = xrCamera();
+    cam.getWorldPosition(head);
+    forward.set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion()));
+    forward.y = 0;
+    forward.normalize();
+    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z));
+    const spot = new Vector3(EYE.x, 0, EYE.z).applyQuaternion(root.quaternion);
+    root.position.set(head.x - spot.x, 0, head.z - spot.z);
+  };
+  let needsHome = false;
+  renderer.xr.addEventListener("sessionstart", () => {
+    needsHome = true;
+  });
+  renderer.xr.addEventListener("sessionend", () => {
+    root.position.set(0, 0, 0);
+    root.quaternion.identity();
+    select(null);
+  });
+
+  let selected: { album: RoomAlbum; mesh: { getWorldPosition(v: Vector3): Vector3 } } | null = null;
+  let card: Panel | null = null;
+  const select = (hit: typeof selected) => {
+    selected = hit;
+    if (card) {
+      scene.remove(card);
+      card.material.map?.dispose();
+      card.material.dispose();
+      card = null;
+    }
+    if (!hit) return;
+    card = textPanel([{ text: describe(hit.album), color: "#e6e8ef", weight: 600 }], "#e6e8ef");
+    card.material.opacity = 1;
+    scene.add(card);
+  };
+  const viewer = new Vector3();
+  const placeCard = () => {
+    if (!card || !selected) return;
+    xrCamera().getWorldPosition(viewer);
+    selected.mesh.getWorldPosition(card.position);
+    const h = CARD_ANGLE * card.position.distanceTo(viewer);
+    card.scale.set(h * (card.userData.aspect as number), h, 1);
+    card.position.y += 0.22;
+    card.lookAt(viewer);
+  };
+
+  const raycaster = new Raycaster();
+  const tap = () => {
+    const hit = room.pick(raycaster);
+    if (hit && selected?.album === hit.album) openNote(hit.album.id);
+    else select(hit);
+  };
+
+  const pointer = new Vector2();
+  let down: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    down = { x: e.clientX, y: e.clientY };
+  });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD_PX) return;
+    down = null;
+    pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    tap();
+  });
+
+  const hands = [0, 1].map((index) => {
+    const ray = renderer.xr.getController(index);
+    const grip = renderer.xr.getControllerGrip(index);
+    scene.add(ray, grip);
+    const hand = {
+      ray,
+      grip,
+      pinching: false,
+      gestured: false,
+      start: new Vector3(),
+      from: new Vector3(),
+    };
+    const aim = () => {
+      const origin = ray.getWorldPosition(new Vector3());
+      const direction = new Vector3(0, 0, -1).applyQuaternion(ray.getWorldQuaternion(new Quaternion()));
+      raycaster.set(origin, direction);
+    };
+    ray.addEventListener("selectstart", () => {
+      hand.pinching = true;
+      hand.gestured = false;
+      grip.getWorldPosition(hand.start);
+      hand.from.copy(root.position);
+    });
+    ray.addEventListener("selectend", () => {
+      hand.pinching = false;
+      if (hand.gestured) return;
+      aim();
+      tap();
+    });
+    return hand;
+  });
+  const walk = () => {
+    const hand = hands.find((h) => h.pinching);
+    if (!hand) return;
+    const delta = hand.grip.getWorldPosition(new Vector3()).sub(hand.start);
+    delta.y = 0;
+    if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
+    hand.gestured = true;
+    root.position.copy(hand.from).addScaledVector(delta, WALK_GAIN);
+  };
+  renderer.setAnimationLoop(() => {
+    if (needsHome && renderer.xr.isPresenting) {
+      needsHome = false;
+      standAtEye();
+    }
+    if (!renderer.xr.isPresenting) controls.update();
+    walk();
+    placeCard();
+    renderer.render(scene, camera);
+  });
+}
+
+void main();

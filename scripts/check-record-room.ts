@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import {
+  BIN_BASE,
+  BIN_DEPTH,
+  BINS_PER_CABINET,
+  CABINETS,
+  CABINET_LENGTH,
+  DISPLAY_COLUMNS,
+  DISPLAY_GAP,
+  DISPLAYS_PER_CABINET,
+  SHELF_DEPTH,
+  SHELF_LEAN,
+  SHELF_THICKNESS,
+  SHELF_TOPS,
+  WALLS,
+  FRONT_EDGE,
+  ROOM_DEPTH,
+  ROOM_HEIGHT,
+  ROOM_WIDTH,
+  SLEEVE,
+  type Slot,
+  WALL_Z,
+  binLabels,
+  curate,
+  displaySlots,
+  letterOf,
+  sortByArtist,
+  toWorld,
+  wallLayout,
+} from "../src/record-room.ts";
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+const corners = (s: Slot) =>
+  [-1, 1].flatMap((sx) =>
+    [-1, 1].map((sy) => {
+      const ly = (sy * SLEEVE) / 2;
+      const c = Math.cos(s.yaw);
+      const n = Math.sin(s.yaw);
+      const lx = (sx * SLEEVE) / 2;
+      const lz = -ly * Math.sin(s.tilt);
+      return { x: s.x + lx * c + lz * n, y: s.y + ly * Math.cos(s.tilt), z: s.z - lx * n + lz * c };
+    }),
+  );
+
+for (const cabinet of CABINETS) {
+  const shelf = displaySlots(cabinet);
+  assert.equal(shelf.length, DISPLAYS_PER_CABINET);
+  assert.equal(DISPLAY_COLUMNS, BINS_PER_CABINET, "one shelf column over each bin");
+  assert.ok(DISPLAY_COLUMNS * (SLEEVE + DISPLAY_GAP) - DISPLAY_GAP <= CABINET_LENGTH, `${cabinet.name}: shelf records fit over the cabinet`);
+  assert.ok(near(Math.hypot(shelf[2].x - shelf[0].x, shelf[2].z - shelf[0].z) - SLEEVE, DISPLAY_GAP), `${cabinet.name}: columns evenly spaced`);
+  assert.ok(shelf[0].y > shelf[1].y, "each column fills the top shelf then the bottom");
+  for (const d of shelf) {
+    assert.equal(d.tilt, SHELF_LEAN, "records lean back slightly");
+    assert.equal(d.yaw, cabinet.yaw, "facing the room like their cabinet");
+    for (const p of corners(d)) {
+      assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH, `${cabinet.name}: leaning on the wall, not through it`);
+    }
+  }
+  const lean = shelf.flatMap(corners);
+  const fromWall = (p: { x: number; z: number }) => (cabinet.yaw === 0 ? p.z - WALL_Z : ROOM_WIDTH / 2 - Math.abs(p.x));
+  assert.ok(Math.min(...lean.map(fromWall)) >= 0 && Math.max(...lean.map(fromWall)) <= SHELF_DEPTH, `${cabinet.name}: records stand within the shelf's depth`);
+}
+assert.ok(SHELF_LEAN > 0.1 && SHELF_LEAN < 0.25, "about a 10° lean");
+assert.ok(SHELF_TOPS[0] - SHELF_TOPS[1] > SLEEVE * Math.cos(SHELF_LEAN) + SHELF_THICKNESS, "the top shelf clears the records below");
+for (const wall of WALLS) {
+  const ends = [toWorld(wall, -wall.length / 2, 0, 0), toWorld(wall, wall.length / 2, 0, SHELF_DEPTH)];
+  for (const p of ends) assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH + 1e-9, `${wall.name} shelf inside the room`);
+}
+assert.ok(near(WALLS.find((w) => w.name === "front")!.length, ROOM_WIDTH), "the front shelf spans the whole wall");
+
+const day = 86_400_000;
+const now = 1000 * day;
+const a = (artist: string, title: string, purchasedDaysAgo: number | null) => ({
+  artist,
+  title,
+  purchased: purchasedDaysAgo === null ? 0 : now - purchasedDaysAgo * day,
+});
+const section = [
+  ...["Echo", "Foxes", "Gold", "Hollow", "Inkwell"].map((t, i) => a("Mt. Joy", t, 400 + i * 10)),
+  a("Mt. Joy", "Latest", 300),
+  a("Beck", "Odelay", 900),
+  a("Beck", "Sea Change", 800),
+  a("Billie Eilish", "Hit Me Hard", 10),
+  a("Bon Iver", "22", null),
+  a("Caamp", "Boys", 1200),
+];
+const picks = curate(section, 3, now);
+assert.deepEqual(picks.map((p) => p.title), ["Sea Change", "Hit Me Hard", "Latest"], "recent buys, then the artists I own most of");
+assert.equal(new Set(picks.map((p) => p.artist)).size, picks.length, "one shelf spot per artist");
+assert.deepEqual(curate(section, 10, now).map((p) => p.artist), ["Beck", "Billie Eilish", "Bon Iver", "Caamp", "Mt. Joy"], "laid out alphabetically");
+assert.equal(curate([], 8, now).length, 0);
+
+for (const count of [0, 1, 4, 5, 7, 11, 24, 25, 26, 100, 300, 1000]) {
+  const { slots: all, cabinets, binsPerCabinet } = wallLayout(count);
+  const slots = all.filter((s) => s.kind === "bin");
+  assert.equal(slots.length, count, `${count}: every record shown`);
+  assert.ok(binsPerCabinet <= BINS_PER_CABINET);
+  const sizes = Array.from({ length: cabinets.length * binsPerCabinet }, (_, b) => slots.filter((s) => s.bin === b).length);
+  assert.ok(sizes.every((n) => n >= 1), `${count}: no empty bin`);
+  if (sizes.length) assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `${count}: bins split evenly`);
+}
+const l300 = wallLayout(300);
+assert.deepEqual(l300.cabinets.map((c) => c.name), CABINETS.map((c) => c.name), "300 records use all five cabinets");
+assert.equal(l300.slots.filter((s) => s.bin === 0).length, 12, "12 records per bin");
+assert.deepEqual(wallLayout(5).cabinets.map((c) => c.name), ["front"], "a small collection starts with the cabinet facing you");
+assert.deepEqual(wallLayout(15).cabinets.map((c) => c.name), ["left front", "front", "right front"], "then grows symmetrically");
+
+const fronts = l300.slots.filter((s) => s.kind === "bin" && s.depth === 0);
+const cabinetOf = (s: Slot) => Math.floor(s.bin / BINS_PER_CABINET);
+const leftBack = fronts.filter((s) => cabinetOf(s) === 0);
+const rightBack = fronts.filter((s) => cabinetOf(s) === 4);
+assert.ok(leftBack[0].z > leftBack[4].z && leftBack.every((s) => s.x < 0), "A starts at the back left, running toward the front");
+assert.ok(rightBack[0].z < rightBack[4].z && rightBack.every((s) => s.x > 0), "and the alphabet ends at the back right");
+const front = fronts.filter((s) => cabinetOf(s) === 2);
+assert.ok(front[0].x < front[4].x && front.every((s) => s.z < FRONT_EDGE), "the front cabinet reads left to right");
+
+const full = [...wallLayout(1000).slots, ...CABINETS.flatMap(displaySlots)];
+for (const s of full) {
+  for (const p of corners(s)) {
+    assert.ok(Math.abs(p.x) < ROOM_WIDTH / 2 && p.z > WALL_Z && p.z < WALL_Z + ROOM_DEPTH, "every sleeve inside the room");
+  }
+}
+for (const c of CABINETS) {
+  const ends = [toWorld(c, -CABINET_LENGTH / 2, 0, 0), toWorld(c, CABINET_LENGTH / 2, BIN_DEPTH, BIN_DEPTH)];
+  for (const p of ends) assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH, `${c.name} inside the room`);
+  if (c.yaw !== 0) assert.ok(Math.min(...ends.map((p) => p.z)) >= FRONT_EDGE - 1e-9, `${c.name} clear of the front cabinet`);
+}
+assert.ok(ROOM_WIDTH - (CABINET_LENGTH + 2 * BIN_DEPTH) < 0.5, "the room is only a little wider than the cabinets");
+const binTop = Math.max(...full.filter((s) => s.kind === "bin").flatMap(corners).map((p) => p.y));
+assert.ok(binTop < 1.05, "bins at sitting height");
+assert.ok(BIN_BASE < 0.7);
+assert.ok(binTop < Math.min(...SHELF_TOPS) - SHELF_THICKNESS, "bins stay below the shelves");
+assert.ok(Math.max(...SHELF_TOPS) + SLEEVE < ROOM_HEIGHT, "shelf records below the ceiling");
+
+const r = (artist: string, title = "x") => ({ artist, title });
+assert.deepEqual(
+  sortByArtist([r("Mogwai"), r("Beck"), r("aphex Twin"), r("", "Akira")]).map((x) => x.artist || x.title),
+  ["Akira", "aphex Twin", "Beck", "Mogwai"],
+);
+assert.equal(letterOf(r("beck")), "B");
+assert.equal(letterOf(r("2Pac")), "#");
+
+const { slots } = wallLayout(50);
+const records = [r("Abba"), r("Abba"), r("Abba"), r("Beck"), ...Array(45).fill(r("Cher")), r("Dido")];
+const labels = binLabels(slots, records);
+assert.deepEqual([...labels.slice(0, 3), labels[24]], ["A", "A–B", "C", "C–D"]);
+
+console.log("record room ok");

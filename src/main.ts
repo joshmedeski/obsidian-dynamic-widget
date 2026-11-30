@@ -2,6 +2,9 @@ import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
 import { registerGalaxyRoutes } from './galaxy-server';
+import { createCoverCache } from './cover-cache';
+import { collectRecordRoomData } from './record-room-data';
+import { RecordRoomView, VIEW_TYPE_RECORD_ROOM } from './record-room-view';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
@@ -34,6 +37,8 @@ interface PluginData {
 }
 
 const DEFAULT_DATA: PluginData = { privateMode: false };
+
+const COVER_WARM_DELAY_MS = 5000;
 
 export default class DynamicWidgetPlugin extends Plugin {
   private editorFooter = new EditorFooter();
@@ -94,7 +99,19 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
-    registerGalaxyRoutes(this);
+    const covers = createCoverCache(this.app, this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`);
+    registerGalaxyRoutes(this, covers);
+    this.registerView(VIEW_TYPE_RECORD_ROOM, (leaf) => new RecordRoomView(leaf, covers));
+    this.app.workspace.onLayoutReady(() => {
+      const timer = window.setTimeout(() => {
+        const files = collectRecordRoomData(this.app).albums.flatMap((a) => {
+          const file = a.cover ? this.app.vault.getFileByPath(a.cover) : null;
+          return file ? [file] : [];
+        });
+        void covers.warm(files);
+      }, COVER_WARM_DELAY_MS);
+      this.register(() => window.clearTimeout(timer));
+    });
 
     // Register the someday maybe view
     this.registerView(
@@ -225,6 +242,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Area Galaxy',
       callback: () => {
         void this.activateAreaGalaxyView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-record-room-view',
+      name: 'Open Record Room',
+      callback: () => {
+        void this.activateRecordRoomView();
       },
     });
 
@@ -427,6 +452,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateAreaGalaxyView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_AREA_GALAXY, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateRecordRoomView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_RECORD_ROOM, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 

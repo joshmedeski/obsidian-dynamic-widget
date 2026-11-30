@@ -3,6 +3,9 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(({ mode }) => {
   const prod = mode === 'production';
+  const entry = process.env.WEB_ENTRY ?? 'galaxy';
+  const source = { galaxy: 'galaxy-web', records: 'records-web' }[entry];
+  if (!source) throw new Error(`Unknown WEB_ENTRY ${entry}`);
 
   return {
     publicDir: false,
@@ -13,9 +16,9 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       lib: {
-        entry: resolve(process.cwd(), 'src/galaxy-web.ts'),
+        entry: resolve(process.cwd(), `src/${source}.ts`),
         formats: ['es'],
-        fileName: () => 'galaxy.js',
+        fileName: () => `${entry}.js`,
       },
       minify: prod,
       sourcemap: prod ? false : 'inline',

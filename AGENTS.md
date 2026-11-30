@@ -12,8 +12,9 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run dev:web` | Same, for the WebXR galaxy page (`vite.web.config.ts` → `build/galaxy.js`). Run alongside `dev` when touching the galaxy. |
-| `npm run build` | `npm run check`, then minified production bundles of the plugin and the galaxy page. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts` and `scripts/check-month-grid.ts`, assert-based checks of the area graph and galaxy layouts and calendar month grid. |
+| `npm run dev:records` | Same, for the WebXR record room page (`WEB_ENTRY=records` → `build/records.js`). |
+| `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy page and the record room page. This is the gate before committing. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts` and `scripts/check-record-room.ts`, assert-based checks of the area graph, galaxy and record room layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -407,6 +408,88 @@ tailscale serve --bg --set-path /open http://127.0.0.1:27123/open
 ```
 
 Requires Local REST API's non-encrypted server (port 27123) to be enabled.
+
+## Record room
+
+**Open Record Room** (`src/record-room-view.ts`) is a room in `three` only a
+little wider than its cabinets (`ROOM_WIDTH`, `ROOM_DEPTH`, metres), laid out
+as an upside-down U: five single-row cabinets (`CABINETS`), two down each side
+wall and one facing you, each `BINS_PER_CABINET` bins wide at sitting height
+(`BIN_BASE`). You start seated in the middle of the U (`EYE`), facing the front wall and
+looking slightly down (`LOOK`); on desktop,
+dragging spins you in place (OrbitControls around a target 1 cm ahead, no
+zoom). The bins read as one sweep: A starts at the back left, runs toward the
+front, across the front cabinet and back down the right side.
+
+Two ledge shelves (`SHELF_TOPS`, `WALLS`) run the full length of all three
+walls, each `SHELF_DEPTH` deep with a small front lip. Above each cabinet,
+`DISPLAY_COLUMNS` (one per bin) records stand on each shelf leaning back
+`SHELF_LEAN` (about 10°) against the wall, `DISPLAY_GAP` apart, with no stack
+and no tab (`displaySlots`). They're curated from the bins beneath them
+(`curate`): one record per artist, the artist's newest purchase; artists with
+a purchase in the last `RECENT_DAYS` come first, newest first, then the
+artists you own the most of; the picks are laid out alphabetically, column by
+column, so each record stands over its letters. `wallLayout(binned)` never
+leaves a bin empty: every record goes in the bins, split evenly so bins
+differ by at most one. Under 25 records it drops cabinets (front first, then the front
+pair, then the back pair); above that the bins get deeper, the gap between
+sleeves shrinking from `STACK_BACK` so any stack fits `BIN_DEPTH`. Walls and ceiling share one
+`DRYWALL_PX` noise canvas, uploaded once, as a tone map and bump map tiled
+every `DRYWALL_TILE_M` (`DRYWALL_BUMP` is the grain depth); the ceiling is a
+painted off-white (`CEILING_COLOR`) lit from below by the hemisphere's ground
+colour plus a faint `CEILING_GLOW`. Lighting is moody on purpose: a dim
+hemisphere (`AMBIENT`) and one wall sconce per cabinet, a wide bronze drum
+shade capped on top with a glowing underside and a single warm `SpotLight`
+aimed down at its frames and bins (`SCONCE_INTENSITY`, `SCONCE_ANGLE`). Five
+spots at most, no shadows; sconces come and go with their cabinets.
+Records are notes with `type: album` whose
+`format:`/`formats:` includes Vinyl (any case, text, list or link; private
+ones skipped), the sleeve is the `cover:` image (resolved by `findCover` in
+`utils.ts`, which accepts quoted or unquoted wikilinks, embeds, `|size`
+aliases, markdown images and plain paths; any cover that still fails is
+logged, with its reason, to the console; covers load `COVER_CONCURRENCY`
+at a time, because decoding hundreds of full-size scans at once runs the
+decoder out of memory). Both shells read covers through `src/cover-cache.ts`,
+modelled on Dynamic Wallpapers' thumbnail cache: `COVER_PX` JPEGs in
+`<pluginDir>/.cache/covers/`, named by a hash of the cover's path plus its
+mtime, so an edited cover gets a new file. `main.ts` warms it
+`COVER_WARM_DELAY_MS` after layout-ready, one cover at a time, and deletes
+files no vinyl album uses; anything missed is built on first request. The
+headset's `records/cover` route serves the cached JPEG, not the original., read with `vault.readBinary`
+so WebGL never sees a cross-origin `app://` URL, or a generated title/artist
+sleeve without one. The bins are sorted by the first entry in `artists:` as written
+(first name first, title when there's no artist) and filled in reading order,
+each bin front to back. A bin's tab shows
+the letter of its first record, or a range (`A–C`) when it spans letters
+(`binLabels`). Slots, sorting and labels live in `src/record-room.ts` (no
+`obsidian` import, checked by `npm test`). There's no button bar for now. Click a record to open its note (⌘-click in the background).
+
+The room is split like the galaxy, so both surfaces share one scene:
+
+```
+src/record-room.ts         layout, sorting, labels (pure, tested)
+src/record-room-data.ts    Obsidian → RecordRoomData JSON (albums, cover paths)
+src/record-room-scene.ts   three room, wall, covers, pick
+src/record-room-view.ts    Obsidian shell: look-around controls, hover tooltip, click opens
+src/records-web.ts         WebXR shell: VRButton, pinch to select/open, pinch-drag walks
+src/web-shell.ts           API key form, rebuild polling, text panels (shared with galaxy-web)
+```
+
+`createRecordRoom` takes a cover loader: the view reads the vault, the page
+fetches the authed `records/cover?path=…` route, which only serves files some
+album's `cover:` points at (a set cached from the last `records/data`, rebuilt
+on a miss). `records/data` needs the API key; the page,
+`records.js` and `records/version` are public, and the page reloads when
+`records.js` changes, like the galaxy. Like `galaxy-web.ts`, `records-web.ts`
+runs on import: never import it from plugin code.
+
+In the headset the room is life-size (`local-floor`): entering VR stands you
+at `EYE` facing the wall. Pinching a record shows a title card, pinching it
+again opens the note on the Mac, pinching empty space clears it, and a
+one-hand pinch-drag walks you around the room (`WALK_GAIN`). There's no dock for now. Outside VR the page orbits like the
+Obsidian view and click works like a pinch. It's at
+`/obsidian-dynamic-widget/records`, already covered by the galaxy's
+`tailscale serve` path.
 
 ## Folder triage
 

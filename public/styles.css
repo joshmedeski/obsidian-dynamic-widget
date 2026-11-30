@@ -2040,3 +2040,19 @@ body.area-galaxy-active .app-container {
 .area-galaxy-help-meaning {
   color: #6b7080;
 }
+
+.record-room-view {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background: #1a1a1f;
+}
+
+.record-room-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.record-room-stage canvas {
+  display: block;
+}
