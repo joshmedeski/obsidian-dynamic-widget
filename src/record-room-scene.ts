@@ -230,7 +230,7 @@ export function drywall(): { tone: CanvasTexture; bump: CanvasTexture } {
   return { tone, bump };
 }
 
-function oakGrain(): CanvasTexture {
+export function oakGrain(): CanvasTexture {
   const { u: w, v: h } = GRAIN_PX;
   const canvas = document.createElement("canvas");
   canvas.width = w;

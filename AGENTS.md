@@ -14,8 +14,9 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:web` | Same, for the WebXR galaxy page (`vite.web.config.ts` → `build/galaxy.js`). Run alongside `dev` when touching the galaxy. |
 | `npm run dev:records` | Same, for the WebXR record room page (`WEB_ENTRY=records` → `build/records.js`). |
 | `npm run dev:videos` | Same, for the WebXR video store page (`WEB_ENTRY=videos` → `build/videos.js`). |
+| `npm run dev:library` | Same, for the WebXR library page (`WEB_ENTRY=library` → `build/library.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts` and `scripts/check-video-store.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts` and `scripts/check-library.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -611,6 +612,63 @@ pinch-drag sideways steps along the shelf (`FLIP_M` per step); otherwise it
 turns the store around your head, and two hands walk, as do WASD and the
 arrow keys. Outside VR the page
 works like the Obsidian view. Like `records-web.ts` it runs on import.
+
+## Library
+
+**Open Library** (`src/library-view.ts`) is a double-height modern library in
+`three` (`ROOM_H`), built from every non-private `type: book` note. A walnut
+bookcase stands against the right wall, `ROWS` shelves high (about 2.3 m) and
+only as many bays long as the books need; the room's depth follows it
+(`FRONT_ZONE`, `MIN_ROOM_D`). A glass curtain wall with steel mullions runs
+down the left, with a seeded garden backdrop and foliage planes outside it.
+A floating stone stair climbs along the glass to a mezzanine across the back
+(`MEZZ`) with a glass rail and an LED strip under it, above a glass door. A
+mustard sofa faces the bookcase across a round two-tier stone table on a blue
+rug, beside an orange swivel lounge chair, on a polished marble floor, with
+the record room's fig and snake plant in the corners.
+
+Light is one warm `DirectionalLight` sun with soft shadows (`SUN`) plus a
+hemisphere; the mullions, mezzanine and outside foliage cast the dappled
+shadows, so walls, ceiling, glass and floor are flagged `noShadow`. Both
+shells turn on `renderer.shadowMap`.
+
+Every book faces out, cover forward, leaning back `LEAN` (about 10°) against
+the back panel like the record room's shelf displays. Books are split into
+two sections, **Read** (notes in `Archives/`, where the add-book skill files
+finished books) and **To Read** (everything else, Active included). Each
+section gets whole bays, `ceil(n / PER_BAY)` of them, under a brass plaque on
+the crown, and its books are spread evenly over all its shelves
+(`evenSplit`), so shelves differ by at most one book and never hold more than
+`PER_SHELF`; on a shelf they're centred in equal lanes. Order is A–Z by the
+first author's surname (`surname`, a trailing Jr./Sr./III dropped), then
+`released:`, then title, a book with no author filed under its title, read
+top shelf to bottom, bay by bay toward the door. There's no filler: an empty
+shelf means there's room to grow. Sizes are seeded from the path
+(`bookSize`, 2:3 like the cover texture).
+
+A book's cover is its front face, the spine (title, author surname, painted on
+a canvas) its left side; once the cover loads, the spine and back are
+repainted in the cover's average colour. Clicking a book pulls it off the
+shelf upright and flies to it with a caption; J/K/H/L, arrows or the wheel
+step through shelf order, Enter or a second click opens it, ⌘-click opens in
+the background, Esc backs out. WASD walks, around the stair, sofa, chair and
+table (`walk.solid`).
+
+```
+src/library.ts          sections, order, sizes, slots (pure, tested)
+src/library-data.ts     Obsidian → LibraryData
+src/library-scene.ts    three room, decor, books, pick/browse
+src/library-view.ts     Obsidian shell
+src/library-web.ts      WebXR shell
+```
+
+The headset page is `/obsidian-dynamic-widget/library`, served like the video
+store (`library/data`, `library/cover` authed). Like `videos-web.ts` it runs
+on import.
+
+The Views page (`/obsidian-dynamic-widget`, `homePage`) is titled
+`HOME_TITLE`, "Josh's Second Brain". Every room gets a card there with a
+screenshot at `public/<view>.jpg`.
 
 ## Folder triage
 

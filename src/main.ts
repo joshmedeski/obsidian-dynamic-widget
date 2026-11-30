@@ -6,6 +6,8 @@ import { createCoverCache } from './cover-cache';
 import { collectRecordRoomData } from './record-room-data';
 import { RecordRoomView, VIEW_TYPE_RECORD_ROOM } from './record-room-view';
 import { collectVideoStoreData } from './video-store-data';
+import { collectLibraryData } from './library-data';
+import { LibraryView, VIEW_TYPE_LIBRARY } from './library-view';
 import { VideoStoreView, VIEW_TYPE_VIDEO_STORE } from './video-store-view';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
@@ -105,9 +107,10 @@ export default class DynamicWidgetPlugin extends Plugin {
     registerGalaxyRoutes(this, covers);
     this.registerView(VIEW_TYPE_RECORD_ROOM, (leaf) => new RecordRoomView(leaf, covers));
     this.registerView(VIEW_TYPE_VIDEO_STORE, (leaf) => new VideoStoreView(leaf, covers));
+    this.registerView(VIEW_TYPE_LIBRARY, (leaf) => new LibraryView(leaf, covers));
     this.app.workspace.onLayoutReady(() => {
       const timer = window.setTimeout(() => {
-        const files = [...collectRecordRoomData(this.app).albums, ...collectVideoStoreData(this.app).videos].flatMap((a) => {
+        const files = [...collectRecordRoomData(this.app).albums, ...collectVideoStoreData(this.app).videos, ...collectLibraryData(this.app).books].flatMap((a) => {
           const file = a.cover ? this.app.vault.getFileByPath(a.cover) : null;
           return file ? [file] : [];
         });
@@ -253,6 +256,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Record Room',
       callback: () => {
         void this.activateRecordRoomView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-library-view',
+      name: 'Open Library',
+      callback: () => {
+        void this.activateLibraryView();
       },
     });
 
@@ -475,6 +486,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateVideoStoreView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_VIDEO_STORE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateLibraryView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_LIBRARY, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 

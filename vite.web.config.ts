@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 export default defineConfig(({ mode }) => {
   const prod = mode === 'production';
   const entry = process.env.WEB_ENTRY ?? 'galaxy';
-  const source = { galaxy: 'galaxy-web', records: 'records-web', videos: 'videos-web' }[entry];
+  const source = { galaxy: 'galaxy-web', records: 'records-web', videos: 'videos-web', library: 'library-web' }[entry];
   if (!source) throw new Error(`Unknown WEB_ENTRY ${entry}`);
 
   return {
