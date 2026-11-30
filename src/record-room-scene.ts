@@ -77,7 +77,15 @@ const WALK_KEYS: Record<string, [number, number]> = {
   ArrowRight: [0, 1],
 };
 
-export function walker(camera: Camera, target: Vector3) {
+export interface Obstacle {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+export function walker(camera: Camera, target: Vector3, bounds: typeof WALK_BOUNDS & { solid?: Obstacle[] } = WALK_BOUNDS) {
+  const blocked = (x: number, z: number) => bounds.solid?.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ?? false;
   const held = new Set<string>();
   const forward = new Vector3();
   const right = new Vector3();
@@ -112,9 +120,10 @@ export function walker(camera: Camera, target: Vector3) {
       if (!move.lengthSq()) return;
       move.normalize().multiplyScalar(WALK_SPEED * dt);
       const before = camera.position.clone();
-      camera.position.add(move);
-      camera.position.x = Math.max(-WALK_BOUNDS.x, Math.min(WALK_BOUNDS.x, camera.position.x));
-      camera.position.z = Math.max(WALK_BOUNDS.zMin, Math.min(WALK_BOUNDS.zMax, camera.position.z));
+      const x = Math.max(-bounds.x, Math.min(bounds.x, before.x + move.x));
+      const z = Math.max(bounds.zMin, Math.min(bounds.zMax, before.z + move.z));
+      if (!blocked(x, before.z)) camera.position.x = x;
+      if (!blocked(camera.position.x, z)) camera.position.z = z;
       target.add(camera.position.clone().sub(before));
     },
   };
@@ -138,7 +147,7 @@ const TAB_PROTRUDE = 0.05;
 const TAB_LANES = 3;
 const TAB_INSET = 0.02;
 const TAB_FRONT = 0.003;
-const LABEL_H = 0.055;
+export const LABEL_H = 0.055;
 const LABEL_MAX_W = SLEEVE * 1.2;
 const LABEL_PX_PER_M = 2400;
 const LABEL_GAP = 0.012;
@@ -196,7 +205,7 @@ const SCONCE_ANGLE = 1.1;
 const SCONCE_PENUMBRA = 0.85;
 const SCONCES_PER_CABINET = 2;
 
-function drywall(): { tone: CanvasTexture; bump: CanvasTexture } {
+export function drywall(): { tone: CanvasTexture; bump: CanvasTexture } {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = DRYWALL_PX;
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
@@ -269,7 +278,7 @@ function checker(): { tone: CanvasTexture; bump: CanvasTexture } {
   return { tone, bump: paint("#fff", "#fff", "#000") };
 }
 
-function metricUVs(geometry: BoxGeometry, uM: number, vM: number): BoxGeometry {
+export function metricUVs(geometry: BoxGeometry, uM: number, vM: number): BoxGeometry {
   const pos = geometry.attributes.position;
   const normal = geometry.attributes.normal;
   const uv = geometry.attributes.uv;
@@ -287,13 +296,13 @@ function metricUVs(geometry: BoxGeometry, uM: number, vM: number): BoxGeometry {
 
 export const describe = (album: RoomAlbum) => (album.artist ? `${album.title} · ${album.artist}` : album.title);
 
-function hue(value: string): number {
+export function hue(value: string): number {
   let h = 0;
   for (const c of value) h = (h * 31 + c.charCodeAt(0)) % 360;
   return h;
 }
 
-function wrap(ctx: CanvasRenderingContext2D, value: string, width: number): string[] {
+export function wrap(ctx: CanvasRenderingContext2D, value: string, width: number): string[] {
   const lines: string[] = [];
   for (const word of value.split(/\s+/)) {
     const last = lines[lines.length - 1];
@@ -324,13 +333,40 @@ function drawPlaceholder(ctx: CanvasRenderingContext2D, album: RoomAlbum): void 
   }
 }
 
-function canvasTexture(width: number, height: number): { ctx: CanvasRenderingContext2D; texture: CanvasTexture } {
+export function canvasTexture(width: number, height: number): { ctx: CanvasRenderingContext2D; texture: CanvasTexture } {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return { ctx: canvas.getContext("2d") as CanvasRenderingContext2D, texture };
+}
+
+export function caption(title: string, subtitle: string, maxWidth = LABEL_MAX_W): Mesh<PlaneGeometry, MeshBasicMaterial> {
+  const lines = [
+    { text: title, font: "700 46px system-ui, sans-serif" },
+    { text: subtitle, font: "400 36px system-ui, sans-serif" },
+  ].filter((l) => l.text);
+  const h = Math.round(LABEL_H * LABEL_PX_PER_M);
+  const probe = canvasTexture(1, 1).ctx;
+  const widest = Math.max(...lines.map((l) => ((probe.font = l.font), probe.measureText(l.text).width)));
+  const w = Math.min(Math.round(maxWidth * LABEL_PX_PER_M), Math.ceil(widest + 2 * LABEL_PAD_PX));
+  const { ctx, texture } = canvasTexture(w, h);
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, w, h, 14);
+  ctx.fill();
+  ctx.fillStyle = "#1d1d22";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((l, i) => {
+    ctx.font = l.font;
+    ctx.fillText(l.text, w / 2, (h * (i + 0.5)) / lines.length, w - 2 * LABEL_PAD_PX);
+  });
+  const material = new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
+  const mesh = new Mesh(new PlaneGeometry(w / LABEL_PX_PER_M, LABEL_H), material);
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 export async function decodeImage(bytes: ArrayBuffer, path: string): Promise<CanvasImageSource> {
@@ -350,7 +386,7 @@ export async function decodeImage(bytes: ArrayBuffer, path: string): Promise<Can
   }
 }
 
-function limiter(concurrency: number) {
+export function limiter(concurrency: number) {
   let active = 0;
   const waiting: (() => void)[] = [];
   return async <T>(task: () => Promise<T>): Promise<T> => {
@@ -722,30 +758,8 @@ export function createRecordRoom(
   };
   const labelFor = (album: RoomAlbum) => {
     const year = album.released ? String(new Date(album.released).getUTCFullYear()) : "";
-    const lines = [
-      { text: album.title, font: "700 46px system-ui, sans-serif" },
-      { text: [album.artist, year].filter(Boolean).join(" · "), font: "400 36px system-ui, sans-serif" },
-    ].filter((l) => l.text);
-    const h = Math.round(LABEL_H * LABEL_PX_PER_M);
-    const probe = canvasTexture(1, 1).ctx;
-    const widest = Math.max(...lines.map((l) => ((probe.font = l.font), probe.measureText(l.text).width)));
-    const w = Math.min(Math.round(LABEL_MAX_W * LABEL_PX_PER_M), Math.ceil(widest + 2 * LABEL_PAD_PX));
-    const { ctx, texture } = canvasTexture(w, h);
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.roundRect(0, 0, w, h, 14);
-    ctx.fill();
-    ctx.fillStyle = "#1d1d22";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    lines.forEach((l, i) => {
-      ctx.font = l.font;
-      ctx.fillText(l.text, w / 2, (h * (i + 0.5)) / lines.length, w - 2 * LABEL_PAD_PX);
-    });
-    const material = new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
-    const mesh = new Mesh(new PlaneGeometry(w / LABEL_PX_PER_M, LABEL_H), material);
+    const mesh = caption(album.title, [album.artist, year].filter(Boolean).join(" · "));
     mesh.position.set(0, SLEEVE / 2 + LABEL_GAP + LABEL_H / 2, 0.001);
-    mesh.renderOrder = 2;
     return mesh;
   };
   const browse = (bin: number | null, cursor = 0): void => {

@@ -14,7 +14,7 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:web` | Same, for the WebXR galaxy page (`vite.web.config.ts` → `build/galaxy.js`). Run alongside `dev` when touching the galaxy. |
 | `npm run dev:records` | Same, for the WebXR record room page (`WEB_ENTRY=records` → `build/records.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy page and the record room page. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts` and `scripts/check-record-room.ts`, assert-based checks of the area graph, galaxy and record room layouts and calendar month grid. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts` and `scripts/check-video-store.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -538,6 +538,61 @@ without moving (`TURN_GAIN`), and a two-hand pinch-drag walks you around it
 Obsidian view and click works like a pinch. It's at
 `/obsidian-dynamic-widget/records`, already covered by the galaxy's
 `tailscale serve` path.
+
+## Video store
+
+**Open Video Store** (`src/video-store-view.ts`) is a 90s neighbourhood video
+store in `three`, built from every non-private note with `type: movie` or
+`type: tv show`. Face-out shelving bays (`BAY_COLS` × `ROWS` cases, `PER_BAY`)
+line three walls in one sweep, like the record room: left wall front to back,
+the back wall, then the right wall back to front. The sweep then runs through
+the double-sided gondola rows down the middle, right to left, up each row's
+east face (front to back) and back down its west face. The store's depth is
+fixed (`BACK_AISLE` + `GONDOLA_BAYS` bays + `FRONT_ZONE`); `storeLayout` adds
+rows (`AISLE` apart, widening the store) until every section has its bays, so
+a small catalogue stays on the walls. Spare bays stay as empty shelving. The
+rows are `walk.solid` obstacles, so `walker` slides along them rather than
+through.
+
+Sections (`sectionOf`) are the first `genres:` entry, else `Movies`, and every
+`tv show` goes in `Television`. Genre sections come first in alphabetical
+order, then `Movies`, then `Television`. Inside a section titles are A–Z, ignoring a
+leading The/A/An and any leading digits or punctuation. Each section starts a
+new bay, under a header sign that runs across its bays on one wall.
+**New Releases** comes first: the `BAY_COLS` newest movies by `released:`,
+taken out of their own sections. No title is ever on the shelves twice.
+
+Cases are 2:3 VHS clamshells. The cover goes on the front face, and the shell
+is blue for `Blu-ray` and black otherwise. Covers come from the same
+`cover-cache` as the record room: the square cached JPEG is stretched back to
+2:3, which is right for posters, and `main.ts` warms album and movie covers
+together. Clicking a case pulls it off the shelf (`PULL`, upright), flies the
+camera to it and shows a caption (`caption` from the record-room scene). ←/→,
+H/L, J/K or the wheel step through the shelf order, Enter or a
+second click opens the note, ⌘-click opens it in the background, and Esc or
+empty space goes back. WASD walks, using the shared `walker` with the store's
+own bounds.
+
+Decor is built from plain geometry and canvas textures, with no extra lights
+beyond a hemisphere and one overhead directional light:
+- 90s confetti carpet (`carpet`)
+- a 2×4 drop ceiling with fluorescent troffers, one of which flickers
+- a blue band with a yellow pinstripe behind the section signs
+- dark-blue back panels with yellow price channels on every ledge
+- a night-blue shop window with a neon "Open" sign, and a glass door
+- a maroon counter against the left wall with a CRT showing the newest
+  release, candy boxes, and a "Be Kind, Rewind" sign
+- a cardboard standee of the second-newest release, turned to face you as you
+  walk in
+
+```
+src/video-store.ts          sections, order, bays, slots, signs (pure, tested)
+src/video-store-data.ts     Obsidian → VideoStoreData
+src/video-store-scene.ts    three store, decor, cases, pick/browse
+src/video-store-view.ts     Obsidian shell
+```
+
+There is no WebXR shell yet.
 
 ## Folder triage
 

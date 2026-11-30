@@ -5,6 +5,8 @@ import { registerGalaxyRoutes } from './galaxy-server';
 import { createCoverCache } from './cover-cache';
 import { collectRecordRoomData } from './record-room-data';
 import { RecordRoomView, VIEW_TYPE_RECORD_ROOM } from './record-room-view';
+import { collectVideoStoreData } from './video-store-data';
+import { VideoStoreView, VIEW_TYPE_VIDEO_STORE } from './video-store-view';
 import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
@@ -102,9 +104,10 @@ export default class DynamicWidgetPlugin extends Plugin {
     const covers = createCoverCache(this.app, this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`);
     registerGalaxyRoutes(this, covers);
     this.registerView(VIEW_TYPE_RECORD_ROOM, (leaf) => new RecordRoomView(leaf, covers));
+    this.registerView(VIEW_TYPE_VIDEO_STORE, (leaf) => new VideoStoreView(leaf, covers));
     this.app.workspace.onLayoutReady(() => {
       const timer = window.setTimeout(() => {
-        const files = collectRecordRoomData(this.app).albums.flatMap((a) => {
+        const files = [...collectRecordRoomData(this.app).albums, ...collectVideoStoreData(this.app).videos].flatMap((a) => {
           const file = a.cover ? this.app.vault.getFileByPath(a.cover) : null;
           return file ? [file] : [];
         });
@@ -250,6 +253,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Record Room',
       callback: () => {
         void this.activateRecordRoomView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-video-store-view',
+      name: 'Open Video Store',
+      callback: () => {
+        void this.activateVideoStoreView();
       },
     });
 
@@ -458,6 +469,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateRecordRoomView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_RECORD_ROOM, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateVideoStoreView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_VIDEO_STORE, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 
