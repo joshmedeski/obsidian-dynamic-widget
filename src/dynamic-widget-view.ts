@@ -21,6 +21,7 @@ import {
   stripEventDateSuffix,
   toLocalIsoDate,
 } from "./calendar-events";
+import { VIEW_TYPE_AREA_GALAXY } from "./area-galaxy-view";
 import { FolderTriageView } from "./folder-triage-view";
 import { AreasView } from "./areas-view";
 import { HomeView, VIEW_TYPE_HOME } from "./home-view";
@@ -1563,6 +1564,7 @@ export class DynamicWidgetView extends ItemView {
     this.contentEl.empty();
 
     const mainView = this.app.workspace.getMostRecentLeaf()?.view;
+    if (mainView?.getViewType() === VIEW_TYPE_AREA_GALAXY) return;
     if (mainView instanceof FolderTriageView) {
       mainView.renderQueue(this.contentEl);
       return;

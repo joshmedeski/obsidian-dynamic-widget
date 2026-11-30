@@ -27,12 +27,13 @@ const page = (script: string) => `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Area Galaxy</title>
+<title>Josh's Galaxy</title>
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; color: #e6e8ef; font: 16px system-ui, sans-serif; }
 canvas { display: block; }
 form { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; }
-.help { position: fixed; left: 16px; top: 16px; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 12px; background: rgba(10, 12, 20, 0.85); border: 1px solid #333a4a; font-size: 14px; }
+.title { position: fixed; left: 16px; top: 16px; margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0.02em; pointer-events: none; }
+.help { position: fixed; right: 16px; top: 16px; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 12px; background: rgba(10, 12, 20, 0.85); border: 1px solid #333a4a; font-size: 14px; }
 .help summary { cursor: pointer; font-weight: 600; }
 .help table { margin-top: 8px; border-collapse: collapse; }
 .help td { padding: 3px 12px 3px 0; vertical-align: top; }
@@ -41,7 +42,7 @@ form { position: fixed; inset: 0; display: grid; place-content: center; gap: 12p
 input, button { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid #333a4a; background: #11141d; color: inherit; }
 </style>
 </head>
-<body><script type="module" src="${script}"></script></body>
+<body><h1 class="title">Josh's Galaxy</h1><script type="module" src="${script}"></script></body>
 </html>`;
 
 export function registerGalaxyRoutes(plugin: Plugin): void {

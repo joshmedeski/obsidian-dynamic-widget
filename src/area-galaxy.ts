@@ -21,7 +21,7 @@ export interface GalaxyNote {
   folder: string | null;
   words: number;
   backlinks: number;
-  created?: number;
+  modified?: number;
 }
 
 export interface Cluster extends Vec3 {
@@ -34,6 +34,7 @@ export interface Cluster extends Vec3 {
   archived: boolean;
   folder: boolean;
   angle: number;
+  label: Vec3;
 }
 
 export interface Star extends Vec3 {
@@ -43,11 +44,17 @@ export interface Star extends Vec3 {
   size: number;
   center: Vec3;
   archived: boolean;
+  rank: number;
 }
 
 export interface Bridge {
   star: number;
+  area: string;
   points: Vec3[];
+}
+
+export interface Dust extends Vec3 {
+  size: number;
 }
 
 export interface Galaxy {
@@ -56,14 +63,17 @@ export interface Galaxy {
   clusters: Cluster[];
   stars: Star[];
   bridges: Bridge[];
+  dust: Dust[];
   radius: number;
   starFor: (note: GalaxyNote) => Star;
 }
 
 const RADIUS_PER_SQRT_NOTE = 6;
 const MIN_CLUSTER_RADIUS = 10;
-const NORTH_STAR_SIZE = 16;
-const CORE_GAP = 3;
+const NORTH_STAR_SIZE = 22;
+const SIZE_KNEE = 5;
+const SIZE_SOFTEN = 0.35;
+const CORE_GAP = 4;
 const DISC_PER_SQRT_NOTE = 9;
 const DISC_MIN_SPAN = 3;
 const ARM_TWIST = 1.1;
@@ -71,6 +81,7 @@ const ARM_FILL = 0.6;
 const ARM_DRIFT = 0.5;
 const LANE_FILL = 0.8;
 const LANE_SPREAD = 0.3;
+const STRAND_DEPTH = 1;
 const MIN_WEIGHT = 2;
 const RADIAL_JITTER = 0.02;
 const DISC_THICKNESS = 0.02;
@@ -83,6 +94,9 @@ const HALO_THICKNESS = 0.2;
 const HALO_HEIGHT = 0.06;
 const ARCHIVE_SPREAD = 0.15;
 const BRIDGE_STEP = 0.08;
+const TIP_GAP = 0.04;
+const DUST_PER_GAP = 12;
+const DUST_WIDTH = 0.7;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export const SWIRL_SPEED = 0.03;
@@ -107,8 +121,28 @@ function gaussian(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
 }
 
+export function liftLightness(rgb: [number, number, number], minL: number): [number, number, number] {
+  const [r, g, b] = rgb;
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = Math.max(minL, 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s);
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const l3 = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m3 = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s3 = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return [
+    clamp(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3),
+    clamp(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3),
+    clamp(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3),
+  ];
+}
+
 export function starSize(words: number, backlinks: number): number {
-  return 1 + 0.8 * Math.log2(1 + backlinks) + 0.4 * Math.log2(1 + words / 250);
+  const raw = 1 + 0.8 * Math.log2(1 + backlinks) + 0.4 * Math.log2(1 + words / 250);
+  return raw <= SIZE_KNEE ? raw : SIZE_KNEE + (raw - SIZE_KNEE) * SIZE_SOFTEN;
 }
 
 export function swirl(p: Vec3, center: Vec3, t: number): Vec3 {
@@ -196,27 +230,45 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
   const placed = (note: GalaxyNote) => note.kind === "note" || note.kind === "day";
 
   const notes = givenNotes.map(asPlaced);
-  const times = notes
-    .filter(placed)
-    .map((n) => n.created ?? 0)
-    .sort((a, b) => a - b);
-  const ageOf = (created = 0) => {
+  const placedCount = notes.filter(placed).length;
+
+  type Key = [number, number, number];
+  const keyOf = (note: GalaxyNote, root: string): Key => {
+    if (synthetic.has(root)) {
+      const date = Date.parse(/\d{4}-\d{2}-\d{2}/.exec(note.id)?.[0] ?? "");
+      return [Number.isFinite(date) ? -date : Number.POSITIVE_INFINITY, 0, hashSeed(note.id)];
+    }
+    return [-note.backlinks, -note.words, hashSeed(note.id)];
+  };
+  const before = (a: Key, b: Key) => (a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2]);
+  const keysByRoot = new Map<string, Key[]>();
+  for (const note of notes) {
+    const primary = placed(note) ? primaryOf(note) : null;
+    if (primary === null || isArchived(rootOf(primary))) continue;
+    const root = rootOf(primary);
+    keysByRoot.set(root, [...(keysByRoot.get(root) ?? []), keyOf(note, root)]);
+  }
+  for (const keys of keysByRoot.values()) keys.sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
+  const rankOf = (note: GalaxyNote, primary: string) => {
+    const root = rootOf(primary);
+    const keys = keysByRoot.get(root) ?? [];
+    const key = keyOf(note, root);
     let lo = 0;
-    let hi = times.length;
+    let hi = keys.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (times[mid] <= created) lo = mid + 1;
+      if (before(keys[mid], key)) lo = mid + 1;
       else hi = mid;
     }
-    return times.length <= 1 ? 0.5 : Math.min(1, (times.length - lo) / (times.length - 1));
+    return keys.length <= 1 ? 0.5 : Math.min(1, lo / (keys.length - 1));
   };
 
   const brainCount = notes.filter((n) => n.kind === "brain").length;
   const core = brainCount === 0 ? 0 : Math.max(MIN_CLUSTER_RADIUS, RADIUS_PER_SQRT_NOTE * Math.sqrt(brainCount));
   const inner = Math.max(core * CORE_GAP, MIN_CLUSTER_RADIUS);
-  const outer = Math.max(inner * DISC_MIN_SPAN, DISC_PER_SQRT_NOTE * Math.sqrt(times.length));
+  const outer = Math.max(inner * DISC_MIN_SPAN, DISC_PER_SQRT_NOTE * Math.sqrt(placedCount));
   const halo = outer * HALO_GAP;
-  const radiusAt = (age: number) => Math.sqrt(inner ** 2 + (outer ** 2 - inner ** 2) * age);
+  const radiusAt = (rank: number) => Math.sqrt(inner ** 2 + (outer ** 2 - inner ** 2) * rank);
   const spiral = (angle: number, r: number) => angle + ARM_TWIST * Math.log(r / inner);
   const warp = (theta: number, r: number) => WARP * outer * Math.sin(theta + 0.7) * (r / outer) ** 2;
   const thickness = (r: number) =>
@@ -275,24 +327,28 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
   const armWeight = (root: string) => (synthetic.has(root) ? typicalArm : weightOf(root));
   const totalWeight = liveRoots.reduce((sum, n) => sum + armWeight(n), 0) || 1;
   let start = 0;
+  const gaps: { angle: number; width: number }[] = [];
   for (const root of liveRoots) {
     const w = (2 * Math.PI * armWeight(root)) / totalWeight;
+    gaps.push({ angle: -start, width: w * (1 - ARM_FILL) });
     const drift = (seededRandom(hashSeed(`arm:${root}`))() * 2 - 1) * ARM_DRIFT * ((w * (1 - ARM_FILL)) / 2);
-    const mid = start + w / 2 + drift;
+    const mid = -(start + w / 2 + drift);
     splitLane(root, { lo: mid - (w * ARM_FILL) / 2, hi: mid + (w * ARM_FILL) / 2 });
     start += w;
   }
   const haloAngle = (root: string) => seededRandom(hashSeed(`halo:${root}`))() * 2 * Math.PI;
 
-  const agesOf = new Map<string, number[]>();
+  const ranksOf = new Map<string, number[]>();
   for (const note of notes) {
     const primary = placed(note) ? primaryOf(note) : null;
     if (primary === null) continue;
-    for (const a of lineage(primary)) agesOf.set(a, [...(agesOf.get(a) ?? []), ageOf(note.created)]);
+    const rank = rankOf(note, primary);
+    for (const a of lineage(primary)) ranksOf.set(a, [...(ranksOf.get(a) ?? []), rank]);
   }
   const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 
   const clusters = new Map<string, Cluster>();
+  const clusterRank = new Map<string, number>();
   for (const area of areas) {
     const name = area.name;
     if (clusters.has(name)) continue;
@@ -308,16 +364,24 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     };
     if (!lane) {
       const angle = haloAngle(root);
-      clusters.set(name, { ...base, angle, radius: MIN_CLUSTER_RADIUS, extent: MIN_CLUSTER_RADIUS, ...onDisc(angle, halo, 0) });
+      const at = onDisc(angle, halo, 0);
+      clusters.set(name, { ...base, angle, radius: MIN_CLUSTER_RADIUS, extent: MIN_CLUSTER_RADIUS, label: at, ...at });
+      clusterRank.set(name, 1);
       continue;
     }
-    const ages = (agesOf.get(name) ?? []).slice().sort((a, b) => a - b);
-    const r = radiusAt(ages.length > 0 ? quantile(ages, 0.5) : 0.5);
+    const ranks = (ranksOf.get(name) ?? []).slice().sort((a, b) => a - b);
+    const median = ranks.length > 0 ? quantile(ranks, 0.5) : 0.5;
+    clusterRank.set(name, median);
+    const r = radiusAt(median);
     const angle = (lane.lo + lane.hi) / 2;
     const theta = spiral(angle, r);
     const width = Math.max(MIN_CLUSTER_RADIUS, (r * (lane.hi - lane.lo)) / 2);
-    const span = ages.length > 0 ? (radiusAt(quantile(ages, 0.9)) - radiusAt(quantile(ages, 0.1))) / 2 : 0;
-    clusters.set(name, { ...base, angle, radius: width, extent: Math.max(width, span), ...onDisc(theta, r, warp(theta, r)) });
+    const span = ranks.length > 0 ? (radiusAt(quantile(ranks, 0.9)) - radiusAt(quantile(ranks, 0.1))) / 2 : 0;
+    const at = onDisc(theta, r, warp(theta, r));
+    const tipR = Math.min(halo * 0.98, radiusAt(ranks.length > 0 ? quantile(ranks, 0.97) : 1) + TIP_GAP * outer);
+    const tipTheta = spiral(angle, tipR);
+    const label = base.depth === 0 ? onDisc(tipTheta, tipR, warp(tipTheta, tipR)) : at;
+    clusters.set(name, { ...base, angle, radius: width, extent: Math.max(width, span), label, ...at });
   }
 
   const starFor = (given: GalaxyNote): Star => {
@@ -325,17 +389,28 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     const rand = seededRandom(hashSeed(note.id));
     const size = starSize(note.words, note.backlinks);
     if (note.kind === "north") {
-      return { id: note.id, kind: "north", area: null, archived: false, size: Math.max(size, NORTH_STAR_SIZE), center: origin, ...origin };
+      return { id: note.id, kind: "north", area: null, archived: false, rank: 0, size: Math.max(size, NORTH_STAR_SIZE), center: origin, ...origin };
     }
     if (note.kind === "brain") {
       const dir = { x: gaussian(rand), y: gaussian(rand) * BRAIN_FLATTEN, z: gaussian(rand) };
       const k = (core * (0.6 + 0.4 * rand())) / (Math.hypot(dir.x, dir.y, dir.z) || 1);
-      return { id: note.id, kind: "brain", area: null, archived: false, size, center: origin, x: dir.x * k, y: dir.y * k, z: dir.z * k };
+      return { id: note.id, kind: "brain", area: null, archived: false, rank: 0, size, center: origin, x: dir.x * k, y: dir.y * k, z: dir.z * k };
     }
     const kind = isLooseDay(given) ? "day" : "note";
     const anchor = note.anchor !== null ? clusters.get(note.anchor) : undefined;
     if (anchor) {
-      return { id: note.id, kind: "note", area: anchor.name, archived: anchor.archived, size, center: origin, x: anchor.x, y: anchor.y, z: anchor.z };
+      return {
+        id: note.id,
+        kind: "note",
+        area: anchor.name,
+        archived: anchor.archived,
+        rank: clusterRank.get(anchor.name) ?? 0.5,
+        size,
+        center: origin,
+        x: anchor.x,
+        y: anchor.y,
+        z: anchor.z,
+      };
     }
     const primary = primaryOf(note);
     const lane = primary !== null ? (ownLanes.get(primary) ?? lanes.get(primary)) : undefined;
@@ -348,21 +423,28 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
         kind: archivedRoot ? kind : "note",
         area: primary,
         archived: true,
+        rank: 1,
         size,
         center: origin,
         ...onDisc(theta, r, gaussian(rand) * outer * HALO_HEIGHT),
       };
     }
-    const r = Math.max(inner, radiusAt(ageOf(note.created)) + gaussian(rand) * RADIAL_JITTER * outer);
+    const rank = rankOf(note, primary);
+    const base = radiusAt(rank);
+    const strand = base * (lane.hi - lane.lo) * LANE_SPREAD;
+    const scattered = base + gaussian(rand) * RADIAL_JITTER * outer + gaussian(rand) * strand;
+    const inside = scattered < inner ? 2 * inner - scattered : scattered > outer ? 2 * outer - scattered : scattered;
+    const r = Math.min(outer, Math.max(inner, inside));
     const theta = spiral((lane.lo + lane.hi) / 2 + gaussian(rand) * LANE_SPREAD * (lane.hi - lane.lo), r);
     return {
       id: note.id,
       kind,
       area: primary,
       archived: isArchived(primary),
+      rank,
       size,
       center: origin,
-      ...onDisc(theta, r, gaussian(rand) * thickness(r) + warp(theta, r)),
+      ...onDisc(theta, r, gaussian(rand) * Math.min(thickness(r), strand * STRAND_DEPTH) + warp(theta, r)),
     };
   };
 
@@ -384,6 +466,7 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
       const endY = warp(to, r);
       bridges.push({
         star: i,
+        area: other,
         points: Array.from({ length: steps + 1 }, (_, k) => {
           const t = k / steps;
           return onDisc(from + delta * t, r, star.y + (endY - star.y) * t);
@@ -392,12 +475,22 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     }
   });
 
+  const dust: Dust[] = gaps.flatMap((gap) => {
+    const rand = seededRandom(hashSeed(`dust:${gap.angle.toFixed(6)}`));
+    return Array.from({ length: DUST_PER_GAP }, () => {
+      const r = Math.sqrt(inner ** 2 + (outer ** 2 - inner ** 2) * rand());
+      const theta = spiral(gap.angle + (rand() - 0.5) * gap.width * 0.3, r);
+      return { ...onDisc(theta, r, warp(theta, r)), size: r * gap.width * DUST_WIDTH * (0.7 + 0.6 * rand()) };
+    });
+  });
+
   return {
     core,
     days: core,
     clusters: [...clusters.values()],
     stars,
     bridges,
+    dust,
     radius: halo * (1 + HALO_THICKNESS),
     starFor,
   };

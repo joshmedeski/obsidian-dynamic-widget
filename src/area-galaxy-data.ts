@@ -38,16 +38,8 @@ const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number)
   anchor,
   words: file.stat.size / 6,
   backlinks,
-  created: createdAt(app, file),
+  modified: file.stat.mtime,
 });
-
-function createdAt(app: App, file: TFile): number {
-  const parse = (value: unknown) => (typeof value === "string" ? Date.parse(value) : Number.NaN);
-  const fromFrontmatter = parse(app.metadataCache.getFileCache(file)?.frontmatter?.created);
-  if (Number.isFinite(fromFrontmatter)) return fromFrontmatter;
-  const fromPath = parse(/\d{4}-\d{2}-\d{2}/.exec(file.path)?.[0]);
-  return Number.isFinite(fromPath) ? fromPath : file.stat.ctime;
-}
 
 export function galaxyNote(app: App, path: string): GalaxyDataNote | null {
   const file = app.vault.getFileByPath(path);

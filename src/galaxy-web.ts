@@ -27,6 +27,7 @@ import {
   WORLD_PER_SIZE,
   createGalaxyScene,
   ease,
+  readableOnSky,
 } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 
@@ -42,9 +43,10 @@ const SKY_M = 60;
 const LABEL_ANGLE = 0.018;
 const LABEL_ANGLE_TOP = 0.024;
 const LABEL_FADE_NEAR = -0.2;
-const LABEL_FADE_FAR = 0.6;
+const LABEL_FADE_FAR = 1;
+const LABEL_FAR_OPACITY = 0.6;
 const LABEL_MIN_M = 0.08;
-const LABEL_EASE = 0.2;
+const LABEL_FADE_SECONDS = 0.7;
 const LABEL_PX = 64;
 const PICK_ANGLE = 0.02;
 const RELOAD_POLL_MS = 1500;
@@ -66,7 +68,7 @@ function isoTilt(): Quaternion {
   const lookDown = Math.atan2(HOME_DROP_M, HOME_DISTANCE_M);
   return new Quaternion()
     .setFromAxisAngle(new Vector3(1, 0, 0), ISO_ELEVATION - lookDown)
-    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), ISO_AZIMUTH));
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -ISO_AZIMUTH));
 }
 
 function apiKey(): string | null {
@@ -136,7 +138,7 @@ function showPageHelp(): void {
   const details = document.createElement("details");
   details.className = "help";
   const summary = document.createElement("summary");
-  summary.textContent = "How to move around in Vision Pro";
+  summary.textContent = "Help";
   const table = document.createElement("table");
   for (const c of CONTROLS) {
     const row = table.insertRow();
@@ -211,6 +213,7 @@ async function main(): Promise<void> {
   let needsHome = false;
   renderer.xr.addEventListener("sessionstart", () => {
     needsHome = true;
+    galaxyScene.replayIntro();
   });
   const homeInFrontOfHead = () => {
     const cam = xrCamera();
@@ -292,22 +295,19 @@ async function main(): Promise<void> {
     show: () => boolean,
     angle: number,
     drop: number,
-    cluster: Cluster | null,
+    cluster: Cluster,
   ) => {
     const lit = textPanel([{ text, color, weight: 700 }], color);
     lit.renderOrder = 11;
     return { sprite: textPanel([{ text, color, weight }]), lit, anchor, show, angle, drop, cluster };
   };
   const labelEntries = [
-    ...(north
-      ? [labelEntry(galaxyScene.northLabel, NORTH_STAR_COLOR, 600, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, LABEL_ANGLE, 1, null)]
-      : []),
     ...galaxyScene.labelClusters.map((cluster) =>
       labelEntry(
         galaxyScene.areaLabel(cluster.name),
-        galaxyScene.colorOf(cluster.name),
+        readableOnSky(galaxyScene.colorOf(cluster.name)),
         cluster.depth === 0 ? 600 : 400,
-        () => galaxyScene.anchor(cluster),
+        () => galaxyScene.labelAnchor(cluster),
         () => galaxyScene.labelShown(cluster),
         cluster.depth === 0 ? LABEL_ANGLE_TOP : LABEL_ANGLE,
         0,
@@ -451,7 +451,11 @@ async function main(): Promise<void> {
     sprite.scale.set(h * (sprite.userData.aspect as number), h, 1);
     sprite.lookAt(eye);
   };
+  let lastLabelFrame = performance.now();
   const placeLabels = () => {
+    const now = performance.now();
+    const ease = 1 - Math.exp((-3 * (now - lastLabelFrame)) / 1000 / LABEL_FADE_SECONDS);
+    lastLabelFrame = now;
     root.getWorldPosition(world);
     const centre = world.distanceTo(eye);
     const radius = galaxy.radius * root.scale.x;
@@ -462,14 +466,15 @@ async function main(): Promise<void> {
       sizeSprite(e.sprite, e.sprite.position, e.angle);
       e.sprite.position.y -= e.drop * e.sprite.scale.y;
       const depth = (d - centre) / radius;
-      const fade = Math.min(1, Math.max(0, (LABEL_FADE_FAR - depth) / (LABEL_FADE_FAR - LABEL_FADE_NEAR)));
+      const nearness = Math.min(1, Math.max(0, (LABEL_FADE_FAR - depth) / (LABEL_FADE_FAR - LABEL_FADE_NEAR)));
+      const fade = LABEL_FAR_OPACITY + (1 - LABEL_FAR_OPACITY) * nearness;
       const target = e.show() && d > LABEL_MIN_M ? fade : 0;
-      e.sprite.material.opacity += (target - e.sprite.material.opacity) * LABEL_EASE;
+      e.sprite.material.opacity += (target - e.sprite.material.opacity) * ease;
       e.sprite.visible = e.sprite.material.opacity > 0.02;
       const lit = e.show() && (pressedTargets().some((t) => t.kind === "label" && t.entry === e) || isCurrent(e));
       e.lit.position.copy(e.sprite.position);
       sizeSprite(e.lit, e.lit.position, e.angle * LIT_SCALE);
-      e.lit.material.opacity += ((lit ? 1 : 0) - e.lit.material.opacity) * LABEL_EASE * 2;
+      e.lit.material.opacity += ((lit ? 1 : 0) - e.lit.material.opacity) * Math.min(1, ease * 3);
       e.lit.visible = e.lit.material.opacity > 0.02;
     }
     if (card && selected !== null) {
@@ -521,7 +526,7 @@ async function main(): Promise<void> {
     const entry = labelEntries.find((e) => e.sprite === hit || e.lit === hit);
     return entry ? { kind: "label", entry } : null;
   };
-  const isCurrent = (e: LabelEntry) => (e.cluster ? galaxyScene.focused === e.cluster : inside);
+  const isCurrent = (e: LabelEntry) => galaxyScene.focused === e.cluster;
   const pressedTargets = () => hands.flatMap((h) => (h.pinching && !h.gestured && h.target ? [h.target] : []));
   const tap = (origin: Vector3, direction: Vector3) => {
     const target = targetAt(origin, direction);
@@ -531,13 +536,13 @@ async function main(): Promise<void> {
     }
     if (target?.kind === "dock") return target.button.action();
     if (target?.kind === "label") {
-      const cluster = target.entry.cluster;
-      if (!cluster) return visit({ kind: "inside" });
+      const { cluster } = target.entry;
       const isolating = galaxyScene.focused === cluster && galaxyScene.isolated !== cluster;
       visit({ kind: isolating ? "isolate" : "focus", area: cluster.name });
       return;
     }
     const i = pickStar(origin, direction);
+    if (i !== null && galaxy.stars[i].kind === "north") return visit({ kind: "inside" });
     if (i !== null && i === selected) openNote(galaxyScene.pathOf(i));
     else if (i !== null) select(i);
     else select(null);
@@ -591,12 +596,12 @@ async function main(): Promise<void> {
     return hand;
   });
 
-  let twoHand: { a: Vector3; b: Vector3; from: Pose } | null = null;
+  let twoHand: { a: Vector3; b: Vector3; from: Pose; pivot: Vector3; home: Vector3 } | null = null;
   const gripAt = (i: number) => hands[i].grip.getWorldPosition(new Vector3());
   const startTwoHand = () => {
     for (const h of hands) h.gestured = true;
     flight = null;
-    twoHand = { a: gripAt(0), b: gripAt(1), from: pose() };
+    twoHand = { a: gripAt(0), b: gripAt(1), from: pose(), pivot: pivot.clone(), home: home.position.clone() };
   };
   const up = new Vector3(0, 1, 0);
   const rotateAbout = (from: Pose, turn: Quaternion, k = 1) => {
@@ -638,8 +643,10 @@ async function main(): Promise<void> {
   const applyTwoHand = () => {
     if (!twoHand) return;
     const { a: a0, b: b0, from } = twoHand;
+    const a = gripAt(0);
+    const b = gripAt(1);
     const span0 = b0.clone().sub(a0);
-    const span = gripAt(1).sub(gripAt(0));
+    const span = b.clone().sub(a);
     if (span0.lengthSq() < 1e-6 || span.lengthSq() < 1e-6) return;
     const scale = Math.min(
       MAX_RADIUS_M / galaxy.radius,
@@ -647,8 +654,13 @@ async function main(): Promise<void> {
     );
     const k = scale / from.scale;
     const turn = new Quaternion().setFromUnitVectors(span0.normalize(), span.normalize());
+    const moved = a.add(b).sub(a0).sub(b0).multiplyScalar(0.5);
     root.scale.setScalar(scale);
+    pivot.copy(twoHand.pivot);
     rotateAbout(from, turn, k);
+    root.position.add(moved);
+    pivot.add(moved);
+    home.position.copy(twoHand.home).add(moved);
   };
 
   const pxScale = () => {

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  type Blending,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -7,6 +8,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
+  NormalBlending,
   RGBAFormat,
   ShaderMaterial,
   type IUniform,
@@ -19,6 +21,8 @@ const MAX_CLOUDS = 180;
 const CLOUD_SIZE_MIN = 0.45;
 const CLOUD_SIZE_RANGE = 0.5;
 const CLOUD_OPACITY = 0.12;
+const DUST_OPACITY = 0.45;
+const DUST_COLOR = "#0b0806";
 const CLOUD_NEAR_FADE = 0.6;
 const TILE_PX = 256;
 
@@ -131,49 +135,55 @@ export function createClouds(
   }
   const kept = clouds.sort((a, b) => b.size - a.size).slice(0, MAX_CLOUDS);
 
-  const n = kept.length * 4;
-  const position = new Float32Array(n * 3);
-  const center = new Float32Array(n * 3);
-  const corner = new Float32Array(n * 2);
-  const color = new Float32Array(n * 3);
-  const size = new Float32Array(n);
-  const angle = new Float32Array(n);
-  const tile = new Float32Array(n);
-  const hidden = new Float32Array(n);
-  const index: number[] = [];
-  const tint = new Color();
-  kept.forEach((cloud, c) => {
-    tint.setStyle(colorOf(cloud.root));
-    CORNERS.forEach(([x, y], k) => {
-      const v = c * 4 + k;
-      position.set([cloud.star.x, cloud.star.y, cloud.star.z], v * 3);
-      center.set([cloud.star.center.x, cloud.star.center.y, cloud.star.center.z], v * 3);
-      corner.set([x, y], v * 2);
-      color.set([tint.r, tint.g, tint.b], v * 3);
-      size[v] = cloud.size;
-      angle[v] = cloud.angle;
-      tile[v] = cloud.tile;
-    });
-    index.push(c * 4, c * 4 + 1, c * 4 + 2, c * 4, c * 4 + 2, c * 4 + 3);
-  });
-
-  const geometry = new BufferGeometry();
-  geometry.setIndex(index);
-  geometry.setAttribute("position", new BufferAttribute(position, 3));
-  geometry.setAttribute("aCenter", new BufferAttribute(center, 3));
-  geometry.setAttribute("aCorner", new BufferAttribute(corner, 2));
-  geometry.setAttribute("aColor", new BufferAttribute(color, 3));
-  geometry.setAttribute("aSize", new BufferAttribute(size, 1));
-  geometry.setAttribute("aAngle", new BufferAttribute(angle, 1));
-  geometry.setAttribute("aTile", new BufferAttribute(tile, 1));
-  const hiddenAttribute = new BufferAttribute(hidden, 1);
-  geometry.setAttribute("aHidden", hiddenAttribute);
-
+  interface Quad {
+    at: { x: number; y: number; z: number };
+    size: number;
+    angle: number;
+    tile: number;
+    color: string;
+  }
   const atlas = cloudAtlas();
-  const material = new ShaderMaterial({
-    uniforms: { ...uniforms, uAtlas: { value: atlas } },
-    vertexShader: /* glsl */ `
+  const quadMesh = (quads: Quad[], opacity: number, blending: Blending, renderOrder: number) => {
+    const n = quads.length * 4;
+    const position = new Float32Array(n * 3);
+    const center = new Float32Array(n * 3);
+    const corner = new Float32Array(n * 2);
+    const color = new Float32Array(n * 3);
+    const size = new Float32Array(n);
+    const angle = new Float32Array(n);
+    const tile = new Float32Array(n);
+    const hidden = new Float32Array(n);
+    const index: number[] = [];
+    const tint = new Color();
+    quads.forEach((quad, c) => {
+      tint.setStyle(quad.color);
+      CORNERS.forEach(([x, y], k) => {
+        const v = c * 4 + k;
+        position.set([quad.at.x, quad.at.y, quad.at.z], v * 3);
+        corner.set([x, y], v * 2);
+        color.set([tint.r, tint.g, tint.b], v * 3);
+        size[v] = quad.size;
+        angle[v] = quad.angle;
+        tile[v] = quad.tile;
+      });
+      index.push(c * 4, c * 4 + 1, c * 4 + 2, c * 4, c * 4 + 2, c * 4 + 3);
+    });
+    const geometry = new BufferGeometry();
+    geometry.setIndex(index);
+    geometry.setAttribute("position", new BufferAttribute(position, 3));
+    geometry.setAttribute("aCenter", new BufferAttribute(center, 3));
+    geometry.setAttribute("aCorner", new BufferAttribute(corner, 2));
+    geometry.setAttribute("aColor", new BufferAttribute(color, 3));
+    geometry.setAttribute("aSize", new BufferAttribute(size, 1));
+    geometry.setAttribute("aAngle", new BufferAttribute(angle, 1));
+    geometry.setAttribute("aTile", new BufferAttribute(tile, 1));
+    const hiddenAttribute = new BufferAttribute(hidden, 1);
+    geometry.setAttribute("aHidden", hiddenAttribute);
+    const material = new ShaderMaterial({
+      uniforms: { ...uniforms, uAtlas: { value: atlas }, uOpacity: { value: opacity } },
+      vertexShader: /* glsl */ `
 ${placeGlsl}
+uniform float uOpacity;
 attribute vec2 aCorner;
 attribute vec3 aColor;
 attribute float aSize;
@@ -196,10 +206,10 @@ void main() {
   gl_Position = projectionMatrix * mv;
   vUv = (aCorner * 0.5 + 0.5) * 0.5 + vec2(mod(aTile, 2.0), floor(aTile / 2.0)) * 0.5;
   vColor = aColor;
-  vAlpha = ${CLOUD_OPACITY.toFixed(4)} * uIntro * smoothstep(0.0, ${CLOUD_NEAR_FADE.toFixed(3)}, -mv.z / worldSize) * (1.0 - 0.8 * uSpot);
+  vAlpha = uOpacity * uIntro * smoothstep(0.0, ${CLOUD_NEAR_FADE.toFixed(3)}, -mv.z / worldSize) * (1.0 - 0.8 * uSpot);
 }
 `,
-    fragmentShader: /* glsl */ `
+      fragmentShader: /* glsl */ `
 uniform sampler2D uAtlas;
 varying vec2 vUv;
 varying vec3 vColor;
@@ -210,27 +220,47 @@ void main() {
   gl_FragColor = vec4(vColor, a);
 }
 `,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    blending: AdditiveBlending,
-  });
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = renderOrder;
+    return { mesh, hidden, hiddenAttribute };
+  };
 
-  const mesh = new Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -0.5;
+  const gas = quadMesh(
+    kept.map((cloud) => ({ at: cloud.star, size: cloud.size, angle: cloud.angle, tile: cloud.tile, color: colorOf(cloud.root) })),
+    CLOUD_OPACITY,
+    AdditiveBlending,
+    -0.5,
+  );
+  const dustRand = seededRandom(hashSeed("dust"));
+  const dust = quadMesh(
+    galaxy.dust.map((d) => ({ at: d, size: d.size, angle: dustRand() * Math.PI * 2, tile: Math.floor(dustRand() * 4), color: DUST_COLOR })),
+    DUST_OPACITY,
+    NormalBlending,
+    1,
+  );
+  const mesh = gas.mesh;
 
   return {
     mesh,
+    dust: dust.mesh,
     showOnly(root: string | null) {
       kept.forEach((cloud, c) => {
-        hidden.fill(root !== null && cloud.root !== root ? 1 : 0, c * 4, c * 4 + 4);
+        gas.hidden.fill(root !== null && cloud.root !== root ? 1 : 0, c * 4, c * 4 + 4);
       });
-      hiddenAttribute.needsUpdate = true;
+      gas.hiddenAttribute.needsUpdate = true;
+      dust.mesh.visible = root === null;
     },
     dispose() {
-      geometry.dispose();
-      material.dispose();
+      for (const m of [gas.mesh, dust.mesh]) {
+        m.geometry.dispose();
+        (m.material as ShaderMaterial).dispose();
+      }
       atlas.dispose();
     },
   };

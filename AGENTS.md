@@ -149,30 +149,40 @@ flat:
   drawn large (`NORTH_STAR_SIZE`) inside a warm additive glow
   (`CORE_GLOW_CORES` × the brain core, in the scene), and the rest of `Brain/`
   is the flattened bulge around it.
-- **One arm per live top-level area.** Arms go around the disc in frontmatter
-  `priority` order (no priority last, by name, so synthetic Days comes last),
+- **One arm per live top-level area.** Arms go clockwise (seen from above)
+  around the disc in frontmatter `priority` order (no priority last, by name, so synthetic Days comes last),
   each in a wedge sized by `√notes` (Days gets the average area arm's wedge), filling `ARM_FILL`
   of it with a seeded drift (`ARM_DRIFT`), and wound outward as a log spiral
   (`ARM_TWIST`). `Cluster.angle` is an area's lane angle at the inner edge.
 - **Sub-areas are strands inside their parent's arm.** A parent's lane is
   split by `√notes` among its children (alternating either side, `LANE_FILL`
   leaving dark gaps) with the parent's own notes down the middle.
-- **Distance from the core is creation time.** Newest notes sit by the North
-  Star, oldest at the arm tips: a note's percentile among every note's
-  `created` maps to radius by area (`√`), so the disc has an even density and
-  the newest notes aren't crowded at the core, which stays clear out to
-  `CORE_GAP` brain cores. `area-galaxy-data.ts` takes `created` from
-  frontmatter, else a `YYYY-MM-DD` in the path, else `file.stat.ctime`.
+  A strand star's height scatter is capped at the strand's own width there
+  (`STRAND_DEPTH`) and it gets matching in-and-out scatter, reflected back at
+  the disc's inner and outer edges, so a narrow strand near the tall bulge is
+  a blob, not a vertical column, and notes with equal rank spread out.
+- **Distance from the core is gravity.** Within each arm, the most linked
+  notes sink toward the North Star and barely linked ones trail out to the
+  tip: notes are ranked by backlinks, then word count, then a path hash (so
+  ties never stack), and a note's rank within its arm (`Star.rank`, 0 at the
+  core end, 1 at the tip) maps to radius by area (`√`), so every arm runs the
+  full length and the disc has an even density; the core stays clear out to
+  `CORE_GAP` brain cores. Creation dates aren't used at all: file `ctime`
+  resets whenever a tool rewrites a note, so it can't be trusted. All of this
+  is in-memory metadata, sorted once when the galaxy opens.
 - **Days is an arm too**, but it isn't split angularly: its synthetic year and
-  month areas (`yearOf`/`monthOf`, others `Undated`) share the Days lane, so
-  each is a knot at its own time along the arm. Year labels show once you click
+  month areas (`yearOf`/`monthOf`, others `Undated`) share the Days lane. The
+  Days arm ranks by the `YYYY-MM-DD` in each filename instead of gravity,
+  newest by the core, undated at the tip, so each month is a knot at its own
+  time along the arm. Year labels show once you click
   Days, month labels (`clusterLabel` turns `2025-03` into "March") once you
   click a year. A day in a month that didn't exist at load (`starFor`) joins
   its year.
 - **Multi-area notes** sit in their first live area's strand. For every other
   area (ancestors skipped) the layout adds a `Bridge`: an arc around the disc
-  at the note's distance, ending in that area's lane, drawn faint
-  (`BRIDGE_OPACITY`) and hidden while isolating.
+  at the note's distance, ending in that area's lane (`Bridge.area`). Bridges
+  are drawn (`BRIDGE_OPACITY`) only while an area is focused, and only those
+  touching its subtree, so the overview stays clean.
 - Archived areas (`Archives/*.md` with `type: area`) are dim, grey and still.
   An archived child of a live area keeps its strand; archived roots and their
   notes drift in the outer halo (`HALO_GAP`, never labelled). A note sits with
@@ -186,10 +196,59 @@ rotates: no camera auto-orbit on desktop, no room-axis spin in the headset.
 The spin pauses while an area is focused or isolated, so it can't drift out
 from under you, and resumes at Home; label anchors and focus flights use
 `anchor()`, which applies the same swirl. Both shells open at an
-isometric angle (`ISO_ELEVATION`, `ISO_AZIMUTH` in the scene): the Obsidian
-camera from there, the headset by tipping the disc toward you.
+isometric bearing (`ISO_AZIMUTH` in the scene). The Obsidian camera sits a
+little higher (`HOME_ELEVATION`, 42°). `fitHome` projects the disc's rim
+(`FIT_RADIUS`) from there and iterates the distance and aim point until the
+rim fills the pane edge to edge (`FIT_EDGE`) with its far edge just under the
+button bar (`FIT_TOP_ROOM`); perspective makes the near half bigger, so the
+aim sits toward the viewer and any spare height falls at the bottom. It
+refits on resize; the
+headset tips the disc toward you by `ISO_ELEVATION`. The spin's
+clock starts at `noonSwirl()`, the rotation that puts priority 1's arm-tip
+label at twelve o'clock (the far side from that bearing), so the arms read
+clockwise like a clock face; entering VR resets it there too.
+
+On top of the layout:
+
+- **Label colours** are lifted to at least OKLCH lightness 0.78 (the Home
+  area badges' dark-mode rule) in both themes, because the galaxy always
+  draws on its dark sky: CSS relative colour on desktop (`--label-color`,
+  also the focused pill), `readableOnSky`/`liftLightness` for the headset's
+  canvas labels.
+- **Staggered labels**: labels fade in one at a time (each over ~700 ms:
+  the label CSS transition on desktop, `LABEL_FADE_SECONDS` in the headset),
+  `LABEL_STAGGER_MS` apart: top-level ones in priority (arm) order once the grow-in ends, a
+  parent's children in size order when you drill into it. Desktop labels hide
+  with opacity, not `display`, so they can fade.
+- **Labels at the tips**: a top-level area's label sits just past its arm's
+  outer end (`Cluster.label`, `labelAnchor`), so the centre stays readable;
+  sub-area labels stay on their strand. Flights still use `anchor()`.
+- **Grow-in**: the intro no longer scales the galaxy; each star appears when
+  the intro clock passes its `rank` (`INTRO_SECONDS`, `REVEAL_SPAN`), so the
+  galaxy builds from its hubs outward. It plays when the Obsidian view opens and on
+  entering VR (`replayIntro`); the web page itself loads with the galaxy
+  already in place.
+- **Recent edits glow**: a star modified in the last few days (`stat.mtime`,
+  `RECENT_DAYS`) is bigger, brighter and twinkles faster, wherever it sits.
+- **Warm core, cool rim**: note colours are tinted toward `WARM` near the
+  core end of an arm and `COOL` at the tip (`TINT`, by rank), over their area
+  colour.
+- **Dust lanes** (`Galaxy.dust`): dark, darkening noise quads from the clouds
+  atlas laid along the gaps between arms (`DUST_PER_GAP`, `DUST_OPACITY`),
+  hidden while isolating.
+- **Find** (desktop): the search box in the button bar lists every note
+  (native `datalist`); choosing one focuses its area, flies to the star and
+  spotlights it with a pinned title. Esc in the box clears it. While the box
+  has focus the view's single-key shortcuts are ignored.
+
+In the headset, labels behind the galaxy's centre dim toward
+`LABEL_FAR_OPACITY` rather than fading out, so the rim labels at the back stay
+readable while near ones still stand out.
+
 Star size comes from backlinks and word count (`file.stat.size / 6`, so no
-file reads are needed). People (`Relationships/`, flagged `person` by
+file reads are needed), softened past `SIZE_KNEE` (`SIZE_SOFTEN`) so the most
+linked notes level off; with their orbit room even the heaviest person stays
+under half the North Star (checked by `npm test`). People (`Relationships/`, flagged `person` by
 `area-galaxy-data.ts`) with at least `PERSON_MIN_BACKLINKS` backlinks get an
 `aHalo` weight, log-scaled against the most-linked person: the sprite grows by
 `HALO_ROOM` to fit a tilted, slowly turning orbit ring around an unchanged
@@ -211,7 +270,8 @@ outside its subtree is hidden, the sky backdrop stays. Drilling further
 inside keeps it; focusing anything outside clears it. Each frame,
 `spreadLabels` nudges colliding labels into free rows above or below their
 anchor (bigger, shallower areas keep their spot), preferring last frame's row so
-labels don't jump as the camera orbits. While the galaxy is the most recent main tab, `main.ts` puts
+labels don't jump as the camera orbits. While the galaxy is the most recent main tab the Dynamic Widget sidebar
+renders nothing, and `main.ts` puts
 `area-galaxy-active` on `body`, and `styles.css` uses it to drop the Dynamic
 Wallpapers image and paint the window the galaxy's background colour. A faint seeded backdrop of `SKY_STARS` sits on a
 sphere that follows the camera, so it never comes closer and can't be picked.
@@ -237,7 +297,8 @@ one vocabulary table: the Obsidian **?** panel shows its `desktop` column, the
 web page's pre-VR card and the headset's help card show its `vision` column, so
 add or rename a control there, never in a shell. Obsidian keys: Esc/⌫/[ back,
 ⇧⌫/] forward, H home, Space pause, ? help, plus the button bar top-right;
-clicking North Star steps inside (⌘-click opens the note). Pause stops the
+the North Star has no label: clicking the star itself steps inside (⌘-click
+or middle-click opens the note). Pause stops the
 swirl, twinkle keeps running. The focused label (and
 any hovered label on desktop) is a solid pill in its area colour.
 
@@ -287,10 +348,12 @@ scales the galaxy about your head by `exp(push × PUSH_GAIN)`, so it moves
 farther and bigger or closer and smaller at the same apparent size; the home
 pose moves with it, so Home and later gestures keep the new distance)
 (around the point in front of you, so a focused area stays put), and two hands
-scale and rotate. Every gesture pivots on `home.position`, the
+scale, rotate and move it: the galaxy follows the midpoint between your
+hands, so lifting or lowering both raises or lowers it, and the home pose and
+pivot move with it so Home keeps the new place. Every gesture pivots on `home.position`, the
 focus point in front of you, so zooming and rotating never move what you're
 looking at; only drilling in or going back changes what sits there.
-Pinching the **North Star** label (headset only; desktop still opens the note)
+Tapping the **North Star** itself (it has no label)
 hides the North Star (`hideNorth` in the scene) and flies the galaxy so its
 origin sits at your head, scaled so the Brain ring is `INSIDE_CORE_M` away and
 the rest of the sky surrounds you. Gestures and the spin then pivot on your

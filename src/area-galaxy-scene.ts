@@ -23,6 +23,7 @@ import {
   SWIRL_SPEED,
   hashSeed,
   layoutGalaxy,
+  liftLightness,
   seededRandom,
   swirl,
 } from "./area-galaxy";
@@ -58,14 +59,21 @@ const ARCHIVE_BRIGHTNESS = 0.5;
 const NORTH_SPRITE_SCALE = 4;
 const CORE_GLOW_CORES = 5;
 const CORE_GLOW_COLOR = "255, 214, 160";
-const BRIDGE_OPACITY = 0.07;
+const BRIDGE_OPACITY = 0.18;
 const PERSON_MIN_BACKLINKS = 25;
 const PERSON_MIN_HALO = 0.15;
 const PERSON_SECOND_ORBIT = 0.75;
-const HALO_ROOM = 2;
+const HALO_ROOM = 1;
 const AREA_ROOM = 1.8;
 const MAX_MOONS = 8;
-const INTRO_SECONDS = 1.6;
+const INTRO_SECONDS = 3.5;
+const LABEL_STAGGER_MS = 400;
+const REVEAL_SPAN = 0.15;
+const RECENT_DAYS = 3;
+const RECENT_GROW = 0.6;
+const TINT = 0.18;
+const WARM = "#ffcf8a";
+const COOL = "#9fc0ff";
 const SPOT_DIM = 0.2;
 const SPOT_GROW = 2.5;
 const SPOT_EASE = 0.08;
@@ -85,7 +93,7 @@ vec3 place(vec3 p) {
   float c = cos(a);
   float s = sin(a);
   vec3 q = aCenter + vec3(o.x * c - o.z * s, o.y, o.x * s + o.z * c);
-  return q * (1.0 - pow(1.0 - uIntro, 3.0));
+  return q;
 }
 `;
 
@@ -100,6 +108,8 @@ attribute float aHidden;
 attribute float aHalo;
 attribute float aArea;
 attribute float aSpot;
+attribute float aRank;
+attribute float aRecent;
 attribute float aSize;
 attribute float aPhase;
 attribute float aKind;
@@ -115,19 +125,26 @@ void main() {
     gl_PointSize = 0.0;
     return;
   }
+  float reveal = smoothstep(aRank * ${f(1 - REVEAL_SPAN)}, aRank * ${f(1 - REVEAL_SPAN)} + ${f(REVEAL_SPAN)}, uIntro);
+  if (reveal <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
   vec4 mv = modelViewMatrix * vec4(place(position), 1.0);
   gl_Position = projectionMatrix * mv;
   float sprite = aKind > 1.5 ? ${f(NORTH_SPRITE_SCALE)} : 1.0;
   float room = aArea > 0.5 ? ${f(AREA_ROOM)} : 1.0 + ${f(HALO_ROOM)} * aHalo;
   float spot = uSpot * aSpot;
-  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * (1.0 + ${f(SPOT_GROW)} * spot) * uScale / -mv.z);
+  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * (1.0 + ${f(SPOT_GROW)} * spot) * (1.0 + ${f(RECENT_GROW)} * aRecent) * reveal * uScale / -mv.z);
   vColor = aColor;
   vHalo = aHalo;
   vArea = aArea;
   vPhase = aPhase;
   vKind = aKind;
   vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : 0.75 + 0.25 * sin(uTime * 1.7 + aPhase);
-  vBright = mix(vBright * (1.0 - ${f(1 - SPOT_DIM)} * uSpot), 1.0, spot);
+  vBright = mix(vBright, 1.35 + 0.35 * sin(uTime * 4.0 + aPhase), aRecent * (1.0 - aDim));
+  vBright = mix(vBright * (1.0 - ${f(1 - SPOT_DIM)} * uSpot), 1.0, spot) * reveal;
 }
 `;
 
@@ -149,12 +166,10 @@ void main() {
   float rc = length(p);
   float alpha;
   if (vKind > 1.5) {
-    float a = uTime * 0.15;
-    vec2 q = abs(mat2(cos(a), -sin(a), sin(a), cos(a)) * p) * ${f(NORTH_SPRITE_SCALE)};
-    float core = smoothstep(0.5, 0.0, length(q));
-    float rays = max(exp(-q.x * 14.0) * max(0.0, 1.0 - q.y * 0.5), exp(-q.y * 14.0) * max(0.0, 1.0 - q.x * 0.5));
-    float glow = exp(-length(q) * 2.2) * 0.5;
-    alpha = clamp(core + rays + glow, 0.0, 1.0);
+    float d = length(p) * ${f(NORTH_SPRITE_SCALE)};
+    float core = smoothstep(0.5, 0.0, d);
+    float glow = exp(-d * 2.2) * 0.5;
+    alpha = clamp(core + glow, 0.0, 1.0);
   } else if (vArea > 0.5) {
     float room = ${f(AREA_ROOM)};
     vec2 c = p * room;
@@ -233,6 +248,14 @@ void main() {
 }
 `;
 
+export const LABEL_LIGHTNESS = 0.78;
+
+export function readableOnSky(css: string): string {
+  const c = new Color(css);
+  [c.r, c.g, c.b] = liftLightness([c.r, c.g, c.b], LABEL_LIGHTNESS);
+  return c.getStyle();
+}
+
 export const ease = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
 
 function fallbackColor(name: string): string {
@@ -308,6 +331,11 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     if (c.parent !== null && !c.archived) childCount.set(c.parent, (childCount.get(c.parent) ?? 0) + 1);
   }
   const spots = new Float32Array(n);
+  const ranks = new Float32Array(n);
+  const recents = new Float32Array(n);
+  const loadedAt = Date.now();
+  const warm = new Color(WARM);
+  const cool = new Color(COOL);
   const indexByPath = new Map(data.notes.map((note, i) => [note.id, i]));
   const weight = (b: number) => Math.log2(1 + b);
   const heaviest = Math.max(
@@ -325,6 +353,12 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     const isArea = note.anchor !== null && star.area === note.anchor;
     if (star.archived) color.lerp(grey, ARCHIVE_FADE);
     else if (star.kind === "note" && !isArea) color.lerp(white, LIGHTEN);
+    if (!star.archived && (star.kind === "note" || star.kind === "day")) {
+      color.lerp(warm, TINT * (1 - star.rank)).lerp(cool, TINT * star.rank);
+    }
+    ranks[i] = star.rank;
+    const sinceEdit = (loadedAt - (note.modified ?? 0)) / 86_400_000;
+    recents[i] = sinceEdit < RECENT_DAYS * 4 ? Math.exp(-Math.max(0, sinceEdit) / RECENT_DAYS) : 0;
     areaRings[i] = isArea ? 1 + Math.min(MAX_MOONS, childCount.get(note.anchor ?? "") ?? 0) : 0;
     dims[i] = star.archived ? 1 : 0;
     colors.set([color.r, color.g, color.b], i * 3);
@@ -356,6 +390,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   starGeometry.setAttribute("aArea", new BufferAttribute(areaRings, 1));
   const spotAttribute = new BufferAttribute(spots, 1);
   starGeometry.setAttribute("aSpot", spotAttribute);
+  starGeometry.setAttribute("aRank", new BufferAttribute(ranks, 1));
+  starGeometry.setAttribute("aRecent", new BufferAttribute(recents, 1));
   starGeometry.setDrawRange(0, galaxy.stars.length);
   const points = new Points(
     starGeometry,
@@ -445,18 +481,14 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   const linkLines = new LineSegments(new BufferGeometry(), lineMaterial("#ffffff", 0.35));
   linkLines.frustumCulled = false;
 
-  const bridgeLines = new LineSegments(
-    lineGeometry(
-      galaxy.bridges.flatMap(({ points: arc }) =>
-        arc.slice(1).map((p, k): [Star, Star] => [
-          { ...galaxy.stars[0], ...arc[k], center: { x: 0, y: 0, z: 0 } },
-          { ...galaxy.stars[0], ...p, center: { x: 0, y: 0, z: 0 } },
-        ]),
-      ),
-    ),
-    lineMaterial("#ffffff", BRIDGE_OPACITY),
-  );
+  const polyline = (points: Vec3[]): [Star, Star][] =>
+    points.slice(1).map((p, k): [Star, Star] => [
+      { ...galaxy.stars[0], ...points[k], center: { x: 0, y: 0, z: 0 } },
+      { ...galaxy.stars[0], ...p, center: { x: 0, y: 0, z: 0 } },
+    ]);
+  const bridgeLines = new LineSegments(new BufferGeometry(), lineMaterial("#ffffff", BRIDGE_OPACITY));
   bridgeLines.frustumCulled = false;
+
 
   const coreGlow = (() => {
     const canvas = document.createElement("canvas");
@@ -479,7 +511,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
 
   const root = new Group();
   const clouds = createClouds(galaxy, colorOf, PLACE_GLSL, uniforms);
-  root.add(coreGlow, clouds.mesh, bridgeLines, points, constellation, linkLines);
+  root.add(coreGlow, clouds.mesh, bridgeLines, points, constellation, linkLines, clouds.dust);
 
   const neighbours: number[][] = galaxy.stars.map(() => []);
   for (const [a, b] of data.links) {
@@ -509,35 +541,39 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   };
 
   const startedAt = performance.now();
+  let introAt = startedAt - INTRO_SECONDS * 1000 - LABEL_STAGGER_MS * galaxy.clusters.length;
   const elapsed = () => (performance.now() - startedAt) / 1000;
-  const intro = () => Math.min(1, elapsed() / INTRO_SECONDS);
+  const intro = () => Math.min(1, (performance.now() - introAt) / 1000 / INTRO_SECONDS);
+  const origin = { x: 0, y: 0, z: 0 };
   let swirlTime = 0;
   let lastTick = performance.now();
-  const placed = (star: Star): Vec3 => {
-    const p = swirl(star, star.center, swirlTime);
-    const k = ease(intro());
-    return { x: p.x * k, y: p.y * k, z: p.z * k };
-  };
-  const anchor = (c: Cluster): Vec3 => {
-    const p = swirl(c, { x: 0, y: 0, z: 0 }, swirlTime);
-    const k = ease(intro());
-    return { x: p.x * k, y: p.y * k, z: p.z * k };
-  };
+  const placed = (star: Star): Vec3 => swirl(star, star.center, swirlTime);
+  const anchor = (c: Cluster): Vec3 => swirl(c, origin, swirlTime);
+  const labelAnchor = (c: Cluster): Vec3 => swirl(c.label, origin, swirlTime);
+
 
   const labelClusters = galaxy.clusters
     .filter((c) => !c.archived || c.parent !== null)
     .sort((a, b) => a.depth - b.depth || b.extent - a.extent);
+  const noonSwirl = () => {
+    const first = labelClusters.filter((c) => c.parent === null).sort((a, b) => b.angle - a.angle)[0];
+    if (!first) return 0;
+    const turn = Math.atan2(first.label.x, first.label.z) - (ISO_AZIMUTH + Math.PI);
+    return (((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / SWIRL_SPEED;
+  };
+  swirlTime = noonSwirl();
 
   let focused: Cluster | null = null;
   let openParents = new Set<string>();
+  const hiddenFor = (star: Star) =>
+    (isolated !== null && !inSubtree(star.area, isolated)) || (northHidden && star.kind === "north");
   const refreshHidden = () => {
     galaxy.stars.forEach((star, i) => {
-      hidden[i] = (isolated && !inSubtree(star.area, isolated)) || (northHidden && star.kind === "north") ? 1 : 0;
+      hidden[i] = hiddenFor(star) ? 1 : 0;
     });
     hiddenAttribute.needsUpdate = true;
     constellation.visible = isolated === null && !northHidden;
     coreGlow.visible = isolated === null && !northHidden;
-    bridgeLines.visible = isolated === null;
     clouds.showOnly(isolated?.root ?? null);
     highlight(null);
   };
@@ -559,18 +595,47 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     isolate(null);
     return true;
   };
+  const refreshBridges = () => {
+    bridgeLines.geometry.dispose();
+    const shown = focused;
+    bridgeLines.geometry = lineGeometry(
+      shown === null
+        ? []
+        : galaxy.bridges
+            .filter((b) => inSubtree(galaxy.stars[b.star].area, shown) || inSubtree(b.area, shown))
+            .flatMap((b) => polyline(b.points)),
+    );
+  };
   const focus = (cluster: Cluster | null) => {
     if (isolated && !(cluster && inSubtree(cluster.name, isolated))) isolate(null);
+    const changed = cluster !== focused;
     focused = cluster;
-    openParents = new Set();
-    for (let c = cluster; c; c = c.parent ? (clusterByName.get(c.parent) ?? null) : null) openParents.add(c.name);
+    if (changed) refreshBridges();
+    const opening = new Set<string>();
+    for (let c = cluster; c; c = c.parent ? (clusterByName.get(c.parent) ?? null) : null) opening.add(c.name);
+    const now = performance.now();
+    for (const name of opening) if (!openParents.has(name)) openedAt.set(name, now);
+    openParents = opening;
+  };
+  const openedAt = new Map<string, number>();
+  const rankOf = new Map<string, number>();
+  {
+    const siblings = new Map<string | null, Cluster[]>();
+    for (const c of labelClusters) siblings.set(c.parent, [...(siblings.get(c.parent) ?? []), c]);
+    for (const [parent, list] of siblings) {
+      const ordered = parent === null ? list.slice().sort((a, b) => b.angle - a.angle) : list;
+      ordered.forEach((c, i) => rankOf.set(c.name, i));
+    }
+  }
+  const revealed = (c: Cluster) => {
+    const start = c.parent === null ? introAt + INTRO_SECONDS * 1000 : (openedAt.get(c.parent) ?? 0);
+    return intro() >= 1 && performance.now() >= start + (rankOf.get(c.name) ?? 0) * LABEL_STAGGER_MS;
   };
   const labelShown = (c: Cluster) =>
-    intro() >= 1 &&
     (c.parent === null || openParents.has(c.parent)) &&
+    revealed(c) &&
     (showArchived || !c.archived) &&
     (!isolated || inSubtree(c.name, isolated));
-  const northShown = () => intro() >= 1 && !isolated && !northHidden;
   const backTarget = (): Cluster | null => {
     const parent = focused?.parent ? clusterByName.get(focused.parent) : undefined;
     return parent && !parent.archived ? parent : null;
@@ -593,7 +658,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     neighbours.push([]);
     indexByPath.set(note.id, i);
     writeStar(star, i);
-    hidden[i] = (isolated && !inSubtree(star.area, isolated)) ? 1 : 0;
+    hidden[i] = hiddenFor(star) ? 1 : 0;
     for (const attribute of Object.values(starGeometry.attributes)) attribute.needsUpdate = true;
     starGeometry.setDrawRange(0, galaxy.stars.length);
     return i;
@@ -622,6 +687,11 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     highlight,
     placed,
     anchor,
+    labelAnchor,
+    replayIntro() {
+      introAt = performance.now();
+      swirlTime = noonSwirl();
+    },
     intro,
     get focused() {
       return focused;
@@ -634,7 +704,6 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     toggleIsolation,
     leaveIsolation,
     labelShown,
-    northShown,
     hideNorth,
     backTarget,
     describe,
@@ -647,10 +716,6 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
       const icon = areaByName.get(name)?.icon ?? data.labelIcons?.[name];
       return icon ? `${icon} ${clusterLabel(name)}` : clusterLabel(name);
     },
-    northLabel: (() => {
-      const icon = data.notes.find((n) => n.kind === "north")?.icon;
-      return icon ? `${icon} North Star` : "North Star";
-    })(),
     tick(swirling = true) {
       const now = performance.now();
       if (swirling && focused === null && isolated === null) swirlTime += (now - lastTick) / 1000;

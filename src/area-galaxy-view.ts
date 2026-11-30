@@ -3,7 +3,7 @@ import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { type Cluster, type Vec3, spreadLabels } from "./area-galaxy";
 import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
-import { BACKGROUND, FLY_SECONDS, ISO_AZIMUTH, ISO_ELEVATION, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
+import { BACKGROUND, FLY_SECONDS, ISO_AZIMUTH, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 import { openInTab } from "./utils";
 
@@ -20,10 +20,14 @@ const DRAG_THRESHOLD_PX = 4;
 const PICK_MIN_PX = 6;
 const LABEL_GAP_PX = 4;
 const LABEL_EASE = 0.25;
-const NORTH_LABEL_DROP_PX = 22;
 const NORTH_VIEW_CORES = 2;
 const INSIDE_CORES = 0.5;
-const HOME_DISTANCE = 1.3;
+const FIND_DISTANCE = 0.06;
+let searchLists = 0;
+const HOME_ELEVATION = (42 * Math.PI) / 180;
+const FIT_RADIUS = 0.8;
+const FIT_EDGE = 0.04;
+const FIT_TOP_ROOM = 0.1;
 
 interface Flight {
   start: number;
@@ -43,6 +47,7 @@ export class AreaGalaxyView extends ItemView {
     const scope = new Scope(this.app.scope);
     const bind = (modifiers: ("Shift")[], key: string, action: keyof AreaGalaxyView["nav"]) =>
       scope.register(modifiers, key, () => {
+        if (activeDocument.activeElement?.tagName === "INPUT") return true;
         this.nav[action]();
         return false;
       });
@@ -103,20 +108,54 @@ export class AreaGalaxyView extends ItemView {
     container.appendChild(renderer.domElement);
 
     const galaxyScene = createGalaxyScene(collectGalaxyData(this.app), renderer);
+    galaxyScene.replayIntro();
     const { galaxy, uniforms, sky, north } = galaxyScene;
 
     const scene = new Scene();
     scene.add(sky, galaxyScene.root);
     const camera = new PerspectiveCamera(FOV, 1, 0.5, galaxy.radius * (SKY_DISTANCE + 7));
-    const home = {
-      camera: new Vector3(
-        Math.sin(ISO_AZIMUTH) * Math.cos(ISO_ELEVATION),
-        Math.sin(ISO_ELEVATION),
-        Math.cos(ISO_AZIMUTH) * Math.cos(ISO_ELEVATION),
-      ).multiplyScalar(galaxy.radius * HOME_DISTANCE),
-      target: new Vector3(),
+    const homeDirection = new Vector3(
+      Math.sin(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
+      Math.sin(HOME_ELEVATION),
+      Math.cos(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
+    );
+    const home = { camera: homeDirection.clone().multiplyScalar(galaxy.radius * 2), target: new Vector3() };
+    let fitted = false;
+    const rim = Array.from({ length: 64 }, (_, k) => {
+      const a = (k / 64) * Math.PI * 2;
+      return new Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(galaxy.radius * FIT_RADIUS);
+    });
+    const towardCamera = new Vector3(homeDirection.x, 0, homeDirection.z).normalize();
+    const fitHome = () => {
+      const probe = new PerspectiveCamera(FOV, camera.aspect, 0.1, galaxy.radius * 50);
+      const tanHalf = Math.tan((FOV * Math.PI) / 360);
+      const target = new Vector3();
+      let distance = galaxy.radius * 2;
+      const point = new Vector3();
+      for (let step = 0; step < 24; step++) {
+        probe.position.copy(target).addScaledVector(homeDirection, distance);
+        probe.lookAt(target);
+        probe.updateMatrixWorld();
+        let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
+        for (const p of rim) {
+          point.copy(p).project(probe);
+          minX = Math.min(minX, point.x);
+          maxX = Math.max(maxX, point.x);
+          minY = Math.min(minY, point.y);
+          maxY = Math.max(maxY, point.y);
+        }
+        const tooHigh = maxY - (1 - FIT_TOP_ROOM - FIT_EDGE);
+        target.addScaledVector(towardCamera, (-tooHigh * distance * tanHalf) / Math.sin(HOME_ELEVATION));
+        distance *= Math.max((maxY - minY) / (2 - FIT_TOP_ROOM - 2 * FIT_EDGE), (maxX - minX) / 2 / (1 - FIT_EDGE));
+      }
+      home.target.copy(target);
+      home.camera.copy(target).addScaledVector(homeDirection, distance);
+      if (!fitted) {
+        camera.position.copy(home.camera);
+        controls.target.copy(home.target);
+      }
+      fitted = true;
     };
-    camera.position.copy(home.camera);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -155,6 +194,27 @@ export class AreaGalaxyView extends ItemView {
       galaxyScene.spotlight(null);
       setHovered(hovered);
     });
+    const search = bar.createEl("input", {
+      cls: "area-galaxy-search",
+      attr: { type: "search", placeholder: "Find a note…", list: `area-galaxy-notes-${++searchLists}`, "aria-label": "Find a note" },
+    });
+    const options = bar.createEl("datalist", { attr: { id: search.getAttr("list") ?? "" } });
+    galaxy.stars.forEach((_, i) => options.createEl("option", { value: galaxyScene.pathOf(i), attr: { label: galaxyScene.describe(i) } }));
+    search.addEventListener("change", () => {
+      const query = search.value.trim();
+      if (!query) return clearFind();
+      const lower = query.toLowerCase();
+      const i =
+        galaxyScene.indexOf(query) ??
+        galaxy.stars.findIndex((_, j) => galaxyScene.describe(j).toLowerCase().includes(lower));
+      if (i !== null && i >= 0) findNote(i);
+    });
+    search.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      search.value = "";
+      clearFind();
+      search.blur();
+    });
     const helpButton = button("?", "Controls (?)", () => this.nav.help());
     const help = this.contentEl.createDiv({ cls: "area-galaxy-help is-hidden" });
     help.createDiv({ cls: "area-galaxy-help-title", text: "Controls" });
@@ -173,11 +233,6 @@ export class AreaGalaxyView extends ItemView {
         setHovered(null);
       });
     }
-    const northLabel = north ? labelLayer.createDiv({ cls: "area-galaxy-label is-north", text: galaxyScene.northLabel }) : null;
-    northLabel?.addEventListener("click", (e) => {
-      if (e.metaKey || e.ctrlKey) this.openPath(north?.id ?? null);
-      else visit({ kind: "inside" });
-    });
 
     let flight: Flight | null = null;
     const startFlight = (target: Vector3, cameraPos: Vector3) => {
@@ -211,6 +266,7 @@ export class AreaGalaxyView extends ItemView {
       renderer.setSize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      fitHome();
       uniforms.uScale.value = (height * renderer.getPixelRatio()) / (2 * Math.tan((FOV * Math.PI) / 360));
     };
 
@@ -283,7 +339,9 @@ export class AreaGalaxyView extends ItemView {
       if (!clicked) return;
       const { x, y } = local(e);
       const i = pick(x, y);
-      if (i !== null) this.openPath(galaxyScene.pathOf(i), e.button === 1);
+      if (i === null) return;
+      if (galaxy.stars[i].kind === "north" && !e.metaKey && !e.ctrlKey && e.button !== 1) return visit({ kind: "inside" });
+      this.openPath(galaxyScene.pathOf(i), e.button === 1);
     };
     const onLeave = () => {
       pending = null;
@@ -326,6 +384,24 @@ export class AreaGalaxyView extends ItemView {
       galaxyScene.spotlight(followed);
       setHovered(hovered);
       if (followed === null) visit(HOME);
+    };
+    const findNote = (i: number) => {
+      followed = i;
+      galaxyScene.spotlight(i);
+      setHovered(hovered);
+      const star = galaxy.stars[i];
+      const cluster = star.area ? galaxyScene.clusterByName.get(star.area) : undefined;
+      if (cluster && !cluster.archived) visit({ kind: "focus", area: cluster.name });
+      const p = galaxyScene.placed(star);
+      const target = new Vector3(p.x, p.y, p.z);
+      const dir = camera.position.clone().sub(controls.target).normalize();
+      startFlight(target, target.clone().add(dir.multiplyScalar(galaxy.radius * FIND_DISTANCE)));
+    };
+    const clearFind = () => {
+      if (following) return;
+      followed = null;
+      galaxyScene.spotlight(null);
+      setHovered(hovered);
     };
     let lastPath = openNotePath(this.app);
     const onOpen = () => {
@@ -388,13 +464,10 @@ export class AreaGalaxyView extends ItemView {
       height: 0,
     });
     const labelEntries = [
-      ...(northLabel
-        ? [entry(northLabel, () => ({ x: 0, y: 0, z: 0 }), galaxyScene.northShown, NORTH_LABEL_DROP_PX)]
-        : []),
       ...labels.map(({ el, cluster }) =>
         entry(
           el,
-          () => galaxyScene.anchor(cluster),
+          () => galaxyScene.labelAnchor(cluster),
           () => galaxyScene.labelShown(cluster),
         ),
       ),
