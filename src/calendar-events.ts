@@ -256,7 +256,7 @@ export function renderEventRows(
  * USAF Meeting are the same `calendar_id` -- so the day is part of the key.
  * Notes captured before that (id, no `when`) are still keyed by bare id.
  */
-function eventNotesByCalendarId(app: App): Map<string, TFile> {
+export function eventNotesByCalendarId(app: App): Map<string, TFile> {
   const notes = new Map<string, TFile>();
   for (const file of app.vault.getMarkdownFiles()) {
     const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
@@ -274,7 +274,7 @@ function eventNotesByCalendarId(app: App): Map<string, TFile> {
 }
 
 /** The note captured for this exact occurrence, if there is one. */
-function eventNoteFor(
+export function eventNoteFor(
   notes: Map<string, TFile>,
   event: CalendarEvent,
 ): TFile | undefined {

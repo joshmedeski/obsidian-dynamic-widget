@@ -2,6 +2,7 @@ import type { App, TFile } from "obsidian";
 import { appendAreaPills, areaColor, noteAreas } from "./area-pill";
 import { areaOrder, getAreaAncestors } from "./areas-hierarchy";
 import { type CalendarEvent, fetchEventsForDate } from "./calendar";
+import { eventNoteFor, eventNotesByCalendarId } from "./calendar-events";
 import type DynamicWidgetPlugin from "./main";
 import {
   areasForCalendar,
@@ -122,15 +123,6 @@ function title(ctx: WidgetContext, file: TFile): string {
   return isPrivate(ctx, file) ? redactText(text) : text;
 }
 
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[*_`=~]/g, "")
-    .trim();
-}
-
 export function mediaType(app: App, file: TFile): string | null {
   const type = frontmatter(app, file).type;
   return typeof type === "string" && type in MEDIA ? type : null;
@@ -224,19 +216,17 @@ function fileList(
   }
 }
 
-function openTasks(app: App, file: TFile): { open: number; done: number; firstLine?: number } {
+function openTasks(app: App, file: TFile): { open: number; done: number } {
   let open = 0;
   let done = 0;
-  let firstLine: number | undefined;
   for (const item of app.metadataCache.getFileCache(file)?.listItems ?? []) {
     if (item.task === " ") {
       open += 1;
-      firstLine ??= item.position.start.line;
     } else if (item.task === "x" || item.task === "X") {
       done += 1;
     }
   }
-  return { open, done, firstLine };
+  return { open, done };
 }
 
 function lineCount(app: App, file: TFile): number {
@@ -290,12 +280,11 @@ const projects: HomeWidget = {
     }
 
     const list = el.createEl("ul", { cls: "dw-list home-projects" });
-    const pending: Promise<void>[] = [];
     for (const file of files) {
       const { liEl, metaEl: tags } = listRow(ctx, list, file);
       const color = areaColor(app, firstArea(app, file), ctx.plugin.privateMode);
       if (color) liEl.style.setProperty("--area-color", color);
-      const { open, done, firstLine } = openTasks(app, file);
+      const { open, done } = openTasks(app, file);
 
       const deadline = formatRelativeDeadline(frontmatter(app, file).deadline as string);
       if (deadline) tags.createSpan({ text: deadline, cls: "home-project-tag" });
@@ -307,17 +296,7 @@ const projects: HomeWidget = {
         ring.style.setProperty("--pct", String(Math.round((done / total) * 100)));
         progress.createSpan({ text: `${done}/${total}`, cls: "home-project-count" });
       }
-
-      if (firstLine != null && !isPrivate(ctx, file)) {
-        pending.push(
-          app.vault.cachedRead(file).then((content) => {
-            const line = content.split("\n")[firstLine] ?? "";
-            tags.createSpan({ text: `→ ${stripMarkdown(line.replace(/^\s*[-*]\s*\[ \]\s*/, ""))}` });
-          }),
-        );
-      }
     }
-    await Promise.all(pending);
   },
 };
 
@@ -352,12 +331,16 @@ export async function renderToday(
     return;
   }
 
-  const hidden = (calendar: string) =>
-    ctx.plugin.privateMode &&
-    areasForCalendar(app, calendar).some((name) => {
+  const notes = eventNotesByCalendarId(app);
+  const hidden = (event: CalendarEvent) => {
+    if (!ctx.plugin.privateMode) return false;
+    const note = eventNoteFor(notes, event);
+    if (note) return isFilePrivate(app, note);
+    return areasForCalendar(app, event.calendar).some((name) => {
       const file = areaFile(app, name);
       return file ? isFilePrivate(app, file) : false;
     });
+  };
 
   const sorted = [...events].sort(
     (a, b) => Number(b.allDay) - Number(a.allDay) || a.startDate.getTime() - b.startDate.getTime(),
@@ -382,7 +365,7 @@ export async function renderToday(
     li.createDiv({ text: event.allDay ? "all day" : clock(event.startDate), cls: "home-event-time" });
     const body = li.createDiv("home-event-body");
     body.createDiv({
-      text: hidden(event.calendar) ? redactText(event.title) : event.title,
+      text: hidden(event) ? redactText(event.title) : event.title,
       cls: "home-event-title",
     });
     const meta: string[] = [event.calendar];
