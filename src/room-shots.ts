@@ -10,6 +10,7 @@ import {
   homePose,
   readableOnSky,
 } from "./area-galaxy-scene";
+import { BACKGROUND as CITY_BACKGROUND, createCityScene } from "./area-city-scene";
 import { POSTER_PREFIX } from "./collections";
 import type { Collections } from "./collections-data";
 import type { CoverCache } from "./cover-cache";
@@ -118,6 +119,20 @@ export async function shootRooms(app: App, pluginDir: string, covers: CoverCache
     ],
     ["videos", () => ({ ...createVideoStore(videos, load), background: VIDEO_BACKGROUND, shadows: false })],
     ["library", () => ({ ...createLibrary(collectLibraryData(app), load), background: LIBRARY_BACKGROUND, shadows: true })],
+    [
+      "city",
+      () => {
+        const city = createCityScene(collectGalaxyData(app));
+        const pose = city.home(SHOT.fov, SHOT.w / SHOT.h);
+        const eye = city.poseCamera(pose);
+        const camera = new PerspectiveCamera(SHOT.fov, SHOT.w / SHOT.h);
+        camera.position.copy(eye);
+        camera.lookAt(pose.target);
+        camera.updateMatrixWorld();
+        city.update(camera);
+        return { ...city, eye, look: pose.target, background: CITY_BACKGROUND, shadows: true, settled: () => Promise.resolve() };
+      },
+    ],
   ];
   const dir = normalizePath(`${pluginDir}/.cache/shots`);
   if (!(await app.vault.adapter.exists(dir))) await app.vault.adapter.mkdir(dir);

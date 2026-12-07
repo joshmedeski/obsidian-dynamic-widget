@@ -15,8 +15,9 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:records` | Same, for the WebXR record room page (`WEB_ENTRY=records` → `build/records.js`). |
 | `npm run dev:videos` | Same, for the WebXR video store page (`WEB_ENTRY=videos` → `build/videos.js`). |
 | `npm run dev:library` | Same, for the WebXR library page (`WEB_ENTRY=library` → `build/library.js`). |
+| `npm run dev:city` | Same, for the WebXR area city page (`WEB_ENTRY=city` → `build/city.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts` and `scripts/check-library.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts` and `scripts/check-area-city.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -468,6 +469,50 @@ labels onto the image with `readableOnSky` colours. The `.jpg` route serves
 the generated shot and falls back to the plugin folder's `<view>.jpg`. No
 screenshot is committed to `public/`.
 
+## Area city
+
+**Open Area City** (`src/area-city-view.ts`) is the city lens of the four
+lenses (galaxy, garden, library, city): the same `collectGalaxyData` as the
+galaxy, drawn as a city of nested districts in `three`. Layout is in `src/area-city.ts`
+(no `obsidian` import, checked by `npm test`):
+
+- **City Hall is the North Star**, at the origin and taller than everything
+  (`HALL_OVER`), on a civic square (`civic`) ringed by `Brain/` notes.
+- **The city is a grid of rectangles, not a circle.** Each top-level area is
+  a domain district, each sub-area a district inside it, any depth. A
+  district's own notes are its downtown: blocks of up to `BLOCK_COLS` ×
+  `BLOCK_ROWS` lots, streets between them. The road between siblings says
+  how far apart they are: `BOULEVARD` between domains, `AVENUE` between a
+  domain's areas, `STREET` below that.
+- **Layout is bottom-up packing** (`pack`): each district packs its downtown
+  first, then its sub-areas biggest first, each greedily placed where it
+  grows the square around the first item least. So nothing overlaps and
+  every lot fits by construction, and downtown sits in the middle. The top
+  level packs the civic square first, then domains in `priority` order,
+  synthetic Days (year → month, newest first), then **Historic District**
+  (notes whose only areas are archived) and **Permit Office** (no known
+  area), so priority 1 is next to City Hall.
+- Within a block the most central lots go first: the area's own note, then
+  notes by backlinks and words; people (`Relationships/`) come last, newest
+  `met_on` first, so houses sit on the edges. Days run newest first.
+- Building height is `buildingHeight` (the galaxy's `starSize` raised to
+  `HEIGHT_POW`). Projects are construction sites (built to `SITE_BUILT`,
+  steel scaffold above), people are houses with roofs, and a note under a
+  second root is mixed-use: its top `MIXED_SHARE` is in that root's colour.
+- Ground plates: domains tinted `DOMAIN_TINT`, sub-areas `AREA_TINT`, block
+  pads `ZONE_TINT` over concrete, so groupings read from above.
+
+`src/area-city-scene.ts` holds the shared scene: instanced boxes, district
+label pills (`textPanel`, sized by angle and turned to the camera each
+`update`; domain labels at home, a domain's area labels once you focus it), `pick`, `highlight`, `showCaption`, `home`/`focus` poses. On
+desktop: orbit, pan and zoom; hover shows the title; click opens the note
+(⌘/middle in the background); clicking a district label flies to it; H or Esc
+goes home. The headset page (`/obsidian-dynamic-widget/city`,
+`src/city-web.ts`, `city/data` authed) puts the city on a `TABLE_M`
+tabletop in front of you: pinch a building to caption it, pinch again to
+open, one-hand drag turns the table, two hands scale and move it. The
+screenshot is generated with the rooms (`shootRooms`).
+
 ## Record room
 
 **Open Record Room** (`src/record-room-view.ts`) is a room in `three` only a
@@ -832,5 +877,11 @@ and publishes a GitHub release with `main.js`, `manifest.json`, `styles.css`, an
   `node:child_process`. `require("obsidian")` is the only import that may sit
   at the top of the bundle; check with
   `grep -o 'require("[^"]*")' build/main.js`.
+- **No coplanar surfaces in 3D views.** Two faces at the same (or nearly
+  the same) height z-fight and jitter as the camera moves. Stacked flat
+  layers (ground, plates, pads, rugs) each get their own material with
+  `polygonOffset` growing per layer, plus `renderOrder`, as the area city's
+  ground layers do; anything resting on a face is scaled past it or lifted
+  clear. Check this for every new surface in every view.
 - Imports may use the `@/` alias for `src/` (configured in both `vite.config.ts` and
   `tsconfig.json`).

@@ -3,13 +3,14 @@
   "private": true,
   "scripts": {
     "dev": "vite build --watch --mode development",
-    "build": "npm run check && vite build --mode production && vite build -c vite.web.config.ts --mode production && WEB_ENTRY=records vite build -c vite.web.config.ts --mode production && WEB_ENTRY=videos vite build -c vite.web.config.ts --mode production && WEB_ENTRY=library vite build -c vite.web.config.ts --mode production",
+    "build": "npm run check && vite build --mode production && vite build -c vite.web.config.ts --mode production && WEB_ENTRY=records vite build -c vite.web.config.ts --mode production && WEB_ENTRY=videos vite build -c vite.web.config.ts --mode production && WEB_ENTRY=library vite build -c vite.web.config.ts --mode production && WEB_ENTRY=city vite build -c vite.web.config.ts --mode production",
     "check": "tsc -noEmit -skipLibCheck",
-    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-area-galaxy.ts && node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-record-room.ts && node --no-warnings scripts/check-video-store.ts && node --no-warnings scripts/check-library.ts",
+    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-area-galaxy.ts && node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-record-room.ts && node --no-warnings scripts/check-video-store.ts && node --no-warnings scripts/check-library.ts && node --no-warnings scripts/check-area-city.ts",
     "dev:web": "vite build -c vite.web.config.ts --watch --mode development",
     "dev:records": "WEB_ENTRY=records vite build -c vite.web.config.ts --watch --mode development",
     "dev:videos": "WEB_ENTRY=videos vite build -c vite.web.config.ts --watch --mode development",
-    "dev:library": "WEB_ENTRY=library vite build -c vite.web.config.ts --watch --mode development"
+    "dev:library": "WEB_ENTRY=library vite build -c vite.web.config.ts --watch --mode development",
+    "dev:city": "WEB_ENTRY=city vite build -c vite.web.config.ts --watch --mode development"
   },
   "devDependencies": {
     "@types/d3-force": "^3.0.10",

@@ -176,7 +176,7 @@ export function swirl(p: Vec3, center: Vec3, t: number): Vec3 {
   return { x: center.x + dx * cos - dz * sin, y: p.y, z: center.z + dx * sin + dz * cos };
 }
 
-function resolveParents(areas: GalaxyArea[]): Map<string, string | null> {
+export function resolveParents(areas: GalaxyArea[]): Map<string, string | null> {
   const declared = new Map(areas.map((a) => [a.name, a.parent]));
   const parentOf = new Map<string, string | null>();
   for (const { name, parent } of areas) {

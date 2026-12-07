@@ -84,6 +84,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
   const records = `/${plugin.manifest.id}/records`;
   const videos = `/${plugin.manifest.id}/videos`;
   const library = `/${plugin.manifest.id}/library`;
+  const city = `/${plugin.manifest.id}/city`;
   let api: RestApi | null = null;
   let active: string | null = null;
   const track = () => {
@@ -103,6 +104,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
       { route: records, title: "Record Room" },
       { route: videos, title: "Video Store" },
       { route: library, title: "Library" },
+      { route: city, title: "City" },
     ];
     api.addPublicRoute(home).get((_req, res) => res.type("html").send(homePage(views)));
     for (const { route, title } of views) {
@@ -159,6 +161,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
       res.json({ path: active, note: active ? galaxyNote(plugin.app, active) : null }),
     );
     api.addRoute(`${base}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
+    api.addRoute(`${city}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
   };
 
   plugin.app.workspace.onLayoutReady(() => {

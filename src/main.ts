@@ -1,6 +1,7 @@
 import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
+import { AreaCityView, VIEW_TYPE_AREA_CITY } from './area-city-view';
 import { registerGalaxyRoutes } from './galaxy-server';
 import { createCoverCache } from './cover-cache';
 import { createCollections } from './collections-data';
@@ -110,6 +111,7 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
+    this.registerView(VIEW_TYPE_AREA_CITY, (leaf) => new AreaCityView(leaf));
     const pluginDir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
     const covers = createCoverCache(this.app, pluginDir);
     const collections = createCollections(this.app, pluginDir, () => this.tmdbKey, covers);
@@ -274,6 +276,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Area Galaxy',
       callback: () => {
         void this.activateAreaGalaxyView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-area-city-view',
+      name: 'Open Area City',
+      callback: () => {
+        void this.openViewInTab(VIEW_TYPE_AREA_CITY);
       },
     });
 
@@ -504,6 +514,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateAreaGalaxyView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_AREA_GALAXY, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async openViewInTab(type: string) {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 
