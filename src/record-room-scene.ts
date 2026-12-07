@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   CanvasTexture,
+  Color,
   CircleGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -12,6 +13,7 @@ import {
   Object3D,
   MeshStandardMaterial,
   PlaneGeometry,
+  SphereGeometry,
   type Raycaster,
   RepeatWrapping,
   SRGBColorSpace,
@@ -137,8 +139,15 @@ export function walker(camera: Camera, target: Vector3, bounds: typeof WALK_BOUN
   };
 }
 
-export const EYE = { x: 0, y: 1.2, z: FRONT_EDGE + CABINET_LENGTH };
-export const LOOK = { x: 0, y: EYE.y - 0.0015, z: EYE.z - 0.01 };
+const STEREO_X = -0.9;
+const DOOR = { x: 1.0, w: 0.86, h: 2.03, d: 0.04, casing: 0.07, color: "#2b2622" };
+export const EYE = { x: DOOR.x, y: 1.2, z: WALK_BOUNDS.zMax };
+export function startLook(eye: { x: number; y: number; z: number }, drop = 0.0015) {
+  const step = 0.01 * Math.SQRT1_2;
+  return { x: eye.x - Math.sign(eye.x) * step, y: eye.y - drop, z: eye.z - step };
+}
+export const startYaw = (eye: { x: number; z: number }, look: { x: number; z: number }) => Math.atan2(eye.x - look.x, eye.z - look.z);
+export const LOOK = startLook(EYE);
 export const CAMERA_FAR = ROOM_DEPTH * 3;
 export const COVER_PX = 256;
 const COVER_CONCURRENCY = 6;
@@ -190,6 +199,7 @@ const CONSOLE = { w: 1.3, h: 0.55, d: 0.42 };
 const SPEAKER_GAP = 0.08;
 const CONSOLE_PROP_X = TURNTABLE.w / 2 + 0.2;
 const BACK_CLEARANCE = 0.03;
+const KNOB = { r: 0.028, y: 0.95, inset: 0.07, color: "#b08d57" };
 const AMBIENT = 0.55;
 const DRYWALL_PX = 128;
 const DRYWALL_TILE_M = 0.5;
@@ -377,10 +387,61 @@ export function caption(title: string, subtitle: string, maxWidth = LABEL_MAX_W)
   return mesh;
 }
 
-export async function decodeImage(bytes: ArrayBuffer, path: string): Promise<CanvasImageSource> {
+export const DETAIL_DELAY_MS = 3000;
+export const DETAIL_PX = 1024;
+
+export function closeUp(loadFull: (path: string) => Promise<ArrayBuffer>) {
+  let current: { material: MeshStandardMaterial; map: Texture | null; color: Color; timer: number; detail?: CanvasTexture } | null = null;
+  const light = (material: MeshStandardMaterial, map: Texture | null) => {
+    material.emissiveMap = map;
+    material.needsUpdate = true;
+  };
+  const clear = () => {
+    if (!current) return;
+    const { material, map, color, timer, detail } = current;
+    window.clearTimeout(timer);
+    material.map = map;
+    material.color.copy(color);
+    material.emissive.set(0x000000);
+    light(material, null);
+    detail?.dispose();
+    current = null;
+  };
+  return {
+    show(material: MeshStandardMaterial | null, path: string | null, width: number, height: number): void {
+      if (material === (current?.material ?? null)) return;
+      clear();
+      if (!material) return;
+      const entry = { material, map: material.map, color: material.color.clone(), timer: 0, detail: undefined as CanvasTexture | undefined };
+      current = entry;
+      material.color.set(0x000000);
+      material.emissive.set(0xffffff);
+      light(material, material.map);
+      if (!path) return;
+      entry.timer = window.setTimeout(() => {
+        void loadFull(path)
+          .then((bytes) => decodeImage(bytes, path, width, height))
+          .then((image) => {
+            if (current === entry) {
+              const { ctx, texture } = canvasTexture(width, height);
+              ctx.drawImage(image, 0, 0, width, height);
+              entry.detail = texture;
+              material.map = texture;
+              light(material, texture);
+            }
+            if (image instanceof ImageBitmap) image.close();
+          })
+          .catch((error: unknown) => console.warn(`Couldn't load full cover ${path}`, error));
+      }, DETAIL_DELAY_MS);
+    },
+    dispose: clear,
+  };
+}
+
+export async function decodeImage(bytes: ArrayBuffer, path: string, width = COVER_PX, height = width): Promise<CanvasImageSource> {
   const blob = new Blob([bytes], { type: path.toLowerCase().endsWith(".svg") ? "image/svg+xml" : "" });
   try {
-    return await createImageBitmap(blob, { resizeWidth: COVER_PX, resizeHeight: COVER_PX, resizeQuality: "high" });
+    return await createImageBitmap(blob, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
   } catch {
     const url = URL.createObjectURL(blob);
     const image = new Image();
@@ -414,9 +475,10 @@ type RecordMesh = Mesh<PlaneGeometry, MeshStandardMaterial>;
 
 export function createRecordRoom(
   data: RecordRoomData,
-  loadCover: (path: string) => Promise<ArrayBuffer>,
+  loadCover: (path: string, full?: boolean) => Promise<ArrayBuffer>,
   onCoverIssue: (album: RoomAlbum, issue: string) => void = (album, issue) =>
     console.warn(`Record Room: no cover for ${describe(album)}: ${issue}`),
+  { captions = true } = {},
 ) {
   for (const album of data.albums) if (album.coverIssue) onCoverIssue(album, album.coverIssue);
   const root = new Group();
@@ -490,7 +552,7 @@ export function createRecordRoom(
   surface(0.02, ROOM_HEIGHT, ROOM_DEPTH, -halfW - 0.01, ROOM_HEIGHT / 2, 0, "#e6e1d6", ROOM_DEPTH, ROOM_HEIGHT);
   surface(0.02, ROOM_HEIGHT, ROOM_DEPTH, halfW + 0.01, ROOM_HEIGHT / 2, 0, "#e6e1d6", ROOM_DEPTH, ROOM_HEIGHT);
 
-  const cornerX = ROOM_WIDTH / 2 - (ROOM_WIDTH / 2 - CABINET_LENGTH / 2) / 2;
+  const cornerX = (ROOM_WIDTH / 2 + CABINET_LENGTH) / 2;
   const potted = plant(disposables);
   potted.position.set(-cornerX, 0, WALL_Z + BIN_DEPTH / 2);
   const hung = guitar(disposables);
@@ -559,6 +621,7 @@ export function createRecordRoom(
   disposables.push(sleeve, tabGeometry);
 
   const covers = new Map<string, CanvasTexture>();
+  const loading: Promise<unknown>[] = [];
   const coverQueue = limiter(COVER_CONCURRENCY);
   const coverFor = (album: RoomAlbum): CanvasTexture => {
     const cached = covers.get(album.id);
@@ -568,13 +631,13 @@ export function createRecordRoom(
     covers.set(album.id, texture);
     if (album.cover) {
       const path = album.cover;
-      void coverQueue(async () => decodeImage(await loadCover(path), path))
+      loading.push(coverQueue(async () => decodeImage(await loadCover(path), path))
         .then((image) => {
           ctx.drawImage(image, 0, 0, COVER_PX, COVER_PX);
           if (image instanceof ImageBitmap) image.close();
           texture.needsUpdate = true;
         })
-        .catch((error: unknown) => onCoverIssue(album, `${path} couldn't be loaded (${String(error)})`));
+        .catch((error: unknown) => onCoverIssue(album, `${path} couldn't be loaded (${String(error)})`)));
     }
     return texture;
   };
@@ -582,7 +645,7 @@ export function createRecordRoom(
   const albums = shelfOrder(data.albums);
   const backZ = ROOM_DEPTH / 2;
   const stereo = new Group();
-  stereo.position.set(0, 0, backZ);
+  stereo.position.set(STEREO_X, 0, backZ);
   stereo.rotation.y = Math.PI;
   const consoleZ = CONSOLE.d / 2 + BACK_CLEARANCE;
   const consoleBody = CONSOLE.h - TOE_KICK - TOP_THICKNESS;
@@ -608,6 +671,22 @@ export function createRecordRoom(
     stereo.add(tower);
   }
   root.add(stereo);
+  const door = new Group();
+  door.position.set(DOOR.x, 0, backZ);
+  door.rotation.y = Math.PI;
+  const slab = new MeshStandardMaterial({ color: DOOR.color, roughness: 0.6 });
+  const brass = new MeshStandardMaterial({ color: KNOB.color, metalness: 0.9, roughness: 0.3 });
+  disposables.push(slab, brass);
+  box(DOOR.w, DOOR.h, DOOR.d, 0, DOOR.h / 2, DOOR.d / 2, slab, door, disposables);
+  for (const y of [DOOR.h * 0.28, DOOR.h * 0.72]) box(DOOR.w - 0.2, DOOR.h * 0.36, 0.012, 0, y, DOOR.d + 0.006, slab, door, disposables);
+  box(DOOR.w + 2 * DOOR.casing, DOOR.casing, 0.02, 0, DOOR.h + DOOR.casing / 2, 0.01, oak, door, disposables);
+  for (const side of [-1, 1]) box(DOOR.casing, DOOR.h, 0.02, side * (DOOR.w + DOOR.casing) / 2, DOOR.h / 2, 0.01, oak, door, disposables);
+  const knobGeometry = new SphereGeometry(KNOB.r, 16, 12);
+  disposables.push(knobGeometry);
+  const knob = new Mesh(knobGeometry, brass);
+  knob.position.set(DOOR.w / 2 - KNOB.inset, KNOB.y, DOOR.d + KNOB.r);
+  door.add(knob);
+  root.add(door);
   const wall = new Group();
   const wallDisposables: Disposable[] = [];
   let records: RecordMesh[] = [];
@@ -755,6 +834,7 @@ export function createRecordRoom(
     mesh.position.lerp(held.point, h);
     mesh.quaternion.slerp(facing.quaternion, h);
   };
+  const lit = closeUp((path) => loadCover(path, true));
   let label: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null;
   const dropLabel = () => {
     if (!label) return;
@@ -774,15 +854,17 @@ export function createRecordRoom(
     const before = browsing && bins[browsing.bin][browsing.cursor];
     browsing = bin === null || !bins[bin] ? null : { bin, cursor: Math.max(0, Math.min(bins[bin].length - 1, cursor)) };
     const now = browsing && bins[browsing.bin][browsing.cursor];
+    lit.show(now === null ? null : records[now].material, now === null ? null : shown[now].cover, DETAIL_PX, DETAIL_PX);
     if (now === before && label) return;
     dropLabel();
-    if (now === null) return;
+    if (now === null || !captions) return;
     label = labelFor(shown[now]);
     records[now].add(label);
   };
 
   return {
     root,
+    settled: () => Promise.allSettled(loading),
     pick(raycaster: Raycaster): { album: RoomAlbum; mesh: RecordMesh; bin: number; depth: number } | null {
       const mesh = raycaster.intersectObjects(records, false)[0]?.object as RecordMesh | undefined;
       const i = mesh ? records.indexOf(mesh) : -1;
@@ -808,13 +890,14 @@ export function createRecordRoom(
       const list = bins[browsing.bin];
       return { ...browsing, size: list.length, album: shown[list[browsing.cursor]], mesh: records[list[browsing.cursor]] };
     },
-    viewpoint(): { eye: Vector3; look: Vector3 } | null {
+    viewpoint(side = 0, distance = VIEW_DISTANCE): { eye: Vector3; look: Vector3 } | null {
       if (!browsing) return null;
       const i = bins[browsing.bin][browsing.cursor];
       const ghost = { position: new Vector3(), rotation: new Euler() };
       pose(i, placed[i].tilt, LIFT, ghost);
       const normal = new Vector3(0, 0, 1).applyEuler(ghost.rotation);
-      return { eye: ghost.position.clone().addScaledVector(normal, VIEW_DISTANCE), look: ghost.position };
+      const look = ghost.position.clone().addScaledVector(new Vector3(1, 0, 0).applyEuler(ghost.rotation), side);
+      return { eye: look.clone().addScaledVector(normal, distance), look };
     },
     hold(at: { point: Vector3; eye: Vector3 } | null): void {
       held = at;
@@ -838,6 +921,7 @@ export function createRecordRoom(
     },
     dispose() {
       dropLabel();
+      lit.dispose();
       for (const d of [...disposables, ...wallDisposables, ...covers.values()]) d.dispose();
     },
   };

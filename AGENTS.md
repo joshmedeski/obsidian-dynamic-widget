@@ -57,6 +57,26 @@ Two consequences that matter:
 
 If the symlink is missing (fresh clone), recreate it — see `CONTRIBUTING.md`.
 
+## Rooms start at the door
+
+Every room has a door in the wall at +z, and every room's start pose
+(`EYE`/`store.eye`) stands just inside it. `startLook` aims it 45° from
+straight in (−z) toward the side of the room away from the door, so you see
+the far corner and both walls that meet there. The Obsidian view, the non-VR
+page and the screenshots use that pose; the headset's `standAtEye` turns the
+room by `startYaw` so your real forward lines up with it.
+
+## Close-up
+
+When a record, case or book is browsed (pulled out, held or lifted), `closeUp`
+in `src/record-room-scene.ts` lights it: its cover material's colour goes
+black and the cover becomes its emissive map, so it shows at true colour
+whatever the room's lighting. After `DETAIL_DELAY_MS` on the same item it
+loads the original image (`loadCover(path, true)`: the vault file in
+Obsidian, `<room>/cover?path=…&full=1` on the web) into a `DETAIL_PX` texture,
+dropped again when you move on. In the video store the cover material is
+shared, so the counter CRT showing the same title lights with it.
+
 ## Area suggestions
 
 Notes with no `areas:` frontmatter render a **Suggested Areas** section in the
@@ -206,7 +226,7 @@ The spin pauses while an area is focused or isolated, so it can't drift out
 from under you, and resumes at Home; label anchors and focus flights use
 `anchor()`, which applies the same swirl. Both shells open at an
 isometric bearing (`ISO_AZIMUTH` in the scene). The Obsidian camera sits a
-little higher (`HOME_ELEVATION`, 42°). `fitHome` projects the disc's rim
+little higher (`HOME_ELEVATION`, 42°). `fitHome` (via `homePose` in the scene, shared with the screenshot) projects the disc's rim
 (`FIT_RADIUS`) from there and iterates the distance and aim point until the
 rim fills the pane edge to edge (`FIT_EDGE`) with its far edge just under the
 button bar (`FIT_TOP_ROOM`); perspective makes the near half bigger, so the
@@ -412,23 +432,34 @@ tailscale serve --bg --set-path /open http://127.0.0.1:27123/open
 Requires Local REST API's non-encrypted server (port 27123) to be enabled.
 
 `/obsidian-dynamic-widget` itself is a public home page: one card per web view,
-each a screenshot (`public/<view>.jpg`, copied into the plugin folder and served
-at `<view>.jpg`). Every view's page has a ⌂ link back to it in its title.
-Retake a screenshot by hand when a view changes enough to matter.
+each a screenshot served at `<view>.jpg`. Every view's page has a ⌂ link back
+to it in its title. Room screenshots are generated, never taken by hand:
+`shootRooms` (`src/room-shots.ts`) builds each room from vault data, waits for
+its covers (`settled()`), renders one 960×480 frame from the start pose
+(`eye`/`look`, FOV 60) and writes `<pluginDir>/.cache/shots/<view>.jpg`. It
+runs after the cover cache warms on every plugin load, so every dev rebuild
+(hot reload) refreshes them, and on the **Regenerate room screenshots**
+command. The galaxy is generated the same way, after the rooms
+(`shootGalaxy`): it plays the intro off-screen, waits for it and the label
+stagger, renders from `homePose` with a `"centred"` fit (no button bar to
+leave room for), centres the frame on the top-level labels, and paints those
+labels onto the image with `readableOnSky` colours. The `.jpg` route serves
+the generated shot and falls back to the plugin folder's `<view>.jpg`. No
+screenshot is committed to `public/`.
 
 ## Record room
 
 **Open Record Room** (`src/record-room-view.ts`) is a room in `three` only a
 little wider than its cabinets (`ROOM_WIDTH`, `ROOM_DEPTH`, metres), laid out
-as an upside-down U: five single-row cabinets (`CABINETS`), two down each side
-wall and one facing you, each `BINS_PER_CABINET` bins wide at sitting height
-(`BIN_BASE`). You start seated in the middle of the U (`EYE`), facing the front wall and
-looking slightly down (`LOOK`); on desktop,
+as an upside-down U, wider than it is deep: four single-row cabinets
+(`CABINETS`), two end to end on the wall facing you and one down each side, each `BINS_PER_CABINET` bins wide at sitting height
+(`BIN_BASE`). You start in front of the back-wall door (`EYE`, `DOOR.x` at the walk
+bounds' back edge), looking 45° toward the front-left corner and slightly down (`LOOK`); on desktop,
 dragging spins you in place (OrbitControls around a target 1 cm ahead, no
 zoom), and WASD or the arrow keys walk you around (`walker` in the scene,
 shared by the view and the non-XR web page; `WALK_SPEED`, kept inside
 `WALK_BOUNDS`). The bins read as one sweep: A starts at the back left, runs toward the
-front, across the front cabinet and back down the right side.
+front, across the front wall and back down the right side.
 
 Two ledge shelves (`SHELF_TOPS`, `shelves`) run along each wall that has
 cabinets, stopping one `DISPLAY_GAP` past the outermost records rather than
@@ -441,8 +472,8 @@ a purchase in the last `RECENT_DAYS` come first, newest first, then the
 artists you own the most of; the picks are laid out alphabetically, column by
 column, so each record stands over its letters. `wallLayout(binned)` never
 leaves a bin empty: every record goes in the bins, split evenly so bins
-differ by at most one. Under 25 records it drops cabinets (front first, then the front
-pair, then the back pair); above that the bins get deeper, the gap between
+differ by at most one. Under 20 records it drops cabinets (front left first,
+then front right, then left, then right); above that the bins get deeper, the gap between
 sleeves shrinking from `STACK_BACK` so any stack fits `BIN_DEPTH`. Walls and ceiling share one
 `DRYWALL_PX` noise canvas, uploaded once, as a tone map and bump map tiled
 every `DRYWALL_TILE_M` (`DRYWALL_BUMP` is the grain depth); the ceiling is a
@@ -458,11 +489,13 @@ plant in a terracotta pot on a splayed-leg stand (left, `STAND`) and a sunburst 
 hanger (right, `GUITAR_Y`), plain geometry with canvas textures, no lights;
 a seeded fiddle-leaf fig in a charcoal pot (`fig`) fills the back corner
 diagonally opposite the snake plant. The
-back wall has an oak console (`CONSOLE`) with a turntable whose label is the
+back wall has an oak console (`CONSOLE`, shifted left by `STEREO_X`) with a turntable whose label is the
 newest purchase's cover, flanked on the console by a Himalayan salt lamp
 (emissive, with an additive glow on the wall, no light), a coffee mug and a
 small succulent, between two tower speakers; the wall above is left
-empty on purpose, reserved for a screen. Cabinets that sit end to end on one
+empty on purpose, reserved for a screen. To its right is a panelled door
+(`DOOR`) in an oak casing with a brass knob; it's decor, the walk bounds stop
+short of it. Cabinets that sit end to end on one
 wall are built as one run (`runs`): one carcass, top and lip, dividers every
 `BIN_PITCH`, sconces spaced evenly along it. `SHELF_PAD` is folded into
 `BIN_PITCH`, and display records use the same pitch, so bins and shelf
@@ -470,7 +503,7 @@ records stay evenly spaced across the joins (checked by `npm test`). Lighting is
 hemisphere (`AMBIENT`) and two wall sconces per cabinet (`SCONCES_PER_CABINET`), a black backplate
 with a copper L-arm holding a black cone shade `SCONCE_REACH` off the wall,
 lit inside, and a single warm `SpotLight`
-aimed down at its frames and bins (`SCONCE_INTENSITY`, `SCONCE_ANGLE`). Ten
+aimed down at its frames and bins (`SCONCE_INTENSITY`, `SCONCE_ANGLE`). Eight
 spots at most, no shadows; sconces come and go with their cabinets.
 Records are notes with `type: album` whose
 `format:`/`formats:` includes Vinyl (any case, text, list or link; private
@@ -502,9 +535,13 @@ step across `TAB_LANES` positions so neighbours don't hide each other. Slots, so
 `obsidian` import, checked by `npm test`). There's no button bar for now. Clicking a binned record
 browses its bin (`browse`/`step`/`viewpoint`/`update` in the scene): the
 records in front of it lean forward (`FLIP_LEAN`), it lifts out of the
-stack (`LIFT`), drawn over everything (no depth test, `renderOrder` 1) and the camera flies to face it (`VIEW_DISTANCE`), with a
-short white label above it (title, then artist · `released:` year), drawn
-over everything, in both shells. K/J, ↓/↑, the wheel or a vertical
+stack (`LIFT`), drawn over everything (no depth test, `renderOrder` 1) and the camera flies to face it (`VIEW_DISTANCE`). In
+Obsidian a scrollable side panel (`.record-room-info`) shows the title,
+artist, `released:` date and the note's body rendered with
+`MarkdownRenderer`; `setViewOffset` shifts the projection so the record
+centres in the space left of it. The scene's own caption (title, then
+artist · `released:` year, above the record) is off there
+(`captions: false`) and stays in the headset and web page. K/J, ↑/↓, the wheel or a vertical
 drag flip through the bin, and past either end into the neighbouring bin, so
 one run covers every record; clicking the lifted record or Enter opens it,
 Esc or clicking empty space flies back. Shelf records are duplicates of binned
@@ -539,7 +576,7 @@ on a miss). `records/data` needs the API key; the page,
 runs on import: never import it from plugin code.
 
 In the headset the room is life-size (`local-floor`): entering VR stands you
-at `EYE` facing the wall. Pinching a record browses its bin (see below), and a
+at `EYE`, the door behind you, facing the front wall. Pinching a record browses its bin (see below), and a
 one-hand pinch-drag turns the room around your head, so you look around
 without moving (`TURN_GAIN`), and a two-hand pinch-drag walks you around it
 (`WALK_GAIN`). WASD or the arrow keys walk in the headset too (`stepRoot`
@@ -563,13 +600,52 @@ a small catalogue stays on the walls. Spare bays stay as empty shelving. The
 rows are `walk.solid` obstacles, so `walker` slides along them rather than
 through.
 
-Sections (`sectionOf`) are the first `genres:` entry, else `Movies`, and every
+Sections (`sectionOf`) are the first `genres:` entry (a TMDB-only title uses
+TMDB's genres, cached as names in each collection's list), else `Movies`, and every
 `tv show` goes in `Television`. Genre sections come first in alphabetical
 order, then `Movies`, then `Television`. Inside a section titles are A–Z, ignoring a
 leading The/A/An and any leading digits or punctuation. Each section starts a
-new bay, under a header sign that runs across its bays on one wall.
-**New Releases** comes first: the `BAY_COLS` newest movies by `released:`,
-taken out of their own sections. No title is ever on the shelves twice.
+new bay, under a header sign that runs across its bays on one wall or row
+face, so the gondola rows show their section titles too.
+
+A collection (Studio Ghibli, Marvel, Pixar…) is one note with `type:
+collection` and `tmdb: company/10342` (or `keyword/…`, `collection/…`,
+`list/…` for a TMDB user list, `person/…` for the films someone directed, or
+`top_rated`, the `TOP_RATED` best-rated features with at least `TOP_RATED_MIN_VOTES` votes, `top_rated/250` for another count). Its
+titles come from TMDB (movies from `company/`/`keyword/` sources only at
+`FEATURE_MINUTES` or longer, so no shorts; `tv: false` on the collection note drops series too), never from per-title notes: the user expects hundreds
+or thousands of them and doesn't want a note for anything they haven't
+written about. `src/collections.ts` (pure, checked by `npm test`) parses
+sources and orders titles; `src/collections-data.ts` fetches with the TMDB key
+from the plugin settings, caches each collection's list in
+`<pluginDir>/.cache/tmdb/` and posters through `cover-cache`'s `remote` (the
+`remote-` files survive `warm`). Seen state lives in one vault file,
+`Media/watched.json` (`"movie/129": "seen" | "want" | "skip"`, keys sorted,
+one per line), written through a serial queue so fast swiping can't drop
+entries. A title missing from it, or with any other value (the retired
+`unseen`), is unsorted.
+
+**Sort Collection…** opens `src/collection-sort-view.ts`: one poster at a
+time, `l`/→ seen, `k`/↑ want to see, `h`/← skip, `u` undo; it refetches the list on open
+so new releases appear. **Sort All Collections** (`SORT_ALL` state) walks
+every collection A–Z from the cached lists (`queue`), each title once, under
+the collection that owns it. Collections don't get store sections: only
+titles marked seen or want to see are shelved, under their genre like any
+other title; skipped and unsorted titles stay off the shelves. Want-to-see cases are
+shrink-wrapped (clearcoat), and the caption says Seen or Want to see. A movie note with
+`tmdb: 129` takes the place of that TMDB title and joins its collection, as
+does a note without `tmdb:` whose title and `released:` year match within a year (`matchNote`;
+no `released:` matches on title alone); a
+title in several collections shelves under the smallest (`owners`), so a
+franchise (Toy Story) beats its studio (Pixar). A note named `X Collection`
+(because `X.md` is already the movie) signs as `X` (`collectionName`). Opening a TMDB-only
+title opens its themoviedb.org page. Store data is async
+(`collections.videoStoreData()`), shared by the view, the headset route and
+the screenshot.
+
+There's no New Releases section: every title sits in its own section, and
+none is on the shelves twice. `newReleases` only picks what the counter CRT
+shows.
 
 Cases are 2:3 VHS clamshells. The cover goes on the front face, and the shell
 is blue for `Blu-ray` and black otherwise. Covers come from the same
@@ -591,8 +667,6 @@ beyond a hemisphere and one overhead directional light:
 - a night-blue shop window with a neon "Open" sign, and a glass door
 - a maroon counter against the left wall with a CRT showing the newest
   release, candy boxes, and a "Be Kind, Rewind" sign
-- a cardboard standee of the second-newest release, turned to face you as you
-  walk in
 
 ```
 src/video-store.ts          sections, order, bays, slots, signs (pure, tested)
@@ -605,7 +679,8 @@ src/videos-web.ts           WebXR shell
 The headset page is `/obsidian-dynamic-widget/videos` (`npm run dev:videos`),
 served like the record room: `videos/data` and `videos/cover` are authed, the
 cover route only serves a `cover:` some video points at. Entering VR stands
-you at the entrance (`store.eye`), life-size. Pinching a case pulls it off the
+you at the entrance (`store.eye`, in front of the glass door, looking toward the far corner), life-size.
+Pinching a case pulls it off the
 shelf with its caption (no hold-in-front, no flight); pinching it again opens
 the note, pinching empty space puts it back. While a case is out, a one-hand
 pinch-drag sideways steps along the shelf (`FLIP_M` per step); otherwise it
@@ -616,16 +691,18 @@ works like the Obsidian view. Like `records-web.ts` it runs on import.
 ## Library
 
 **Open Library** (`src/library-view.ts`) is a double-height modern library in
-`three` (`ROOM_H`), built from every non-private `type: book` note. A walnut
+`three` (`ROOM_H`), built from every `type: book` note, private ones included. A walnut
 bookcase stands against the right wall, `ROWS` shelves high (about 2.3 m) and
 only as many bays long as the books need; the room's depth follows it
 (`FRONT_ZONE`, `MIN_ROOM_D`). A glass curtain wall with steel mullions runs
 down the left, with a seeded garden backdrop and foliage planes outside it.
 A floating stone stair climbs along the glass to a mezzanine across the back
-(`MEZZ`) with a glass rail and an LED strip under it, above a glass door. A
+(`MEZZ`) with a glass rail and an LED strip under it. A
 mustard sofa faces the bookcase across a round two-tier stone table on a blue
 rug, beside an orange swivel lounge chair, on a polished marble floor, with
-the record room's fig and snake plant in the corners.
+the record room's fig and snake plant in the corners. The one door, glass in a
+steel frame (`DOOR`), is on the front wall toward the foot of the stair
+(`ENTRY_X`), right behind where you start.
 
 Light is one warm `DirectionalLight` sun with soft shadows (`SUN`) plus a
 hemisphere; the mullions, mezzanine and outside foliage cast the dappled
@@ -635,7 +712,12 @@ shells turn on `renderer.shadowMap`.
 Every book faces out, cover forward, leaning back `LEAN` (about 10°) against
 the back panel like the record room's shelf displays. Books are split into
 two sections, **Read** (notes in `Archives/`, where the add-book skill files
-finished books) and **To Read** (everything else, Active included). Each
+finished books) and **To Read** (everything else). Books in `Projects/Active/`
+(currently reading) stay on their shelf and get a second copy lying flat,
+cover up, on the coffee table (`TABLE`), loosely scattered across
+`TABLE_SPOTS` (a fifth book stacks on the first, and so on); the copies come
+last in browse order; pulling one lifts it upright off the table. With
+nothing in `Active/` the table is bare: there are no decorative books. Each
 section gets whole bays, `ceil(n / PER_BAY)` of them, under a brass plaque on
 the crown, and its books are spread evenly over all its shelves
 (`evenSplit`), so shelves differ by at most one book and never hold more than
@@ -668,7 +750,7 @@ on import.
 
 The Views page (`/obsidian-dynamic-widget`, `homePage`) is titled
 `HOME_TITLE`, "Josh's Second Brain". Every room gets a card there with a
-screenshot at `public/<view>.jpg`.
+generated screenshot (see `shootRooms`).
 
 ## Folder triage
 

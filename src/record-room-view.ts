@@ -1,9 +1,10 @@
-import { ItemView, type WorkspaceLeaf } from "obsidian";
+import { Component, ItemView, MarkdownRenderer, type WorkspaceLeaf } from "obsidian";
 import type { CoverCache } from "./cover-cache";
 import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { collectRecordRoomData } from "./record-room-data";
-import { BACKGROUND, CAMERA_FAR, EYE, LOOK, createRecordRoom, describe, walker } from "./record-room-scene";
+import { BACKGROUND, CAMERA_FAR, EYE, LOOK, type RoomAlbum, createRecordRoom, describe, walker } from "./record-room-scene";
+import { albumHeader } from "./record-room";
 import { openInTab } from "./utils";
 
 export const VIEW_TYPE_RECORD_ROOM = "record-room-view";
@@ -15,7 +16,7 @@ const FLIP_WHEEL = 60;
 const FLY_EASE = 8;
 const ARRIVED_M = 0.005;
 const MAX_FRAME_S = 0.1;
-const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: 1, KeyK: 1, ArrowUp: -1 };
+const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: -1, KeyK: 1, ArrowUp: 1 };
 
 export class RecordRoomView extends ItemView {
   constructor(
@@ -60,6 +61,7 @@ export class RecordRoomView extends ItemView {
     this.contentEl.empty();
     const container = this.contentEl.createDiv({ cls: "record-room-stage" });
     const tooltip = this.contentEl.createDiv({ cls: "area-galaxy-tooltip is-hidden" });
+    const panel = this.contentEl.createDiv({ cls: "record-room-info is-hidden" });
 
     const renderer = new WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
@@ -68,11 +70,13 @@ export class RecordRoomView extends ItemView {
     const vault = this.app.vault;
     const room = createRecordRoom(
       collectRecordRoomData(this.app),
-      async (path) => {
+      async (path, full) => {
         const file = vault.getFileByPath(path);
         if (!file) throw new Error(`No cover at ${path}`);
-        return this.covers.get(file);
+        return full ? vault.readBinary(file) : this.covers.get(file);
       },
+      undefined,
+      { captions: false },
     );
     const scene = new Scene();
     scene.background = new Color(BACKGROUND);
@@ -89,6 +93,42 @@ export class RecordRoomView extends ItemView {
     controls.minPolarAngle = 0.5;
     controls.maxPolarAngle = 2.3;
     const walk = walker(camera, controls.target);
+    let shown: { album: RoomAlbum; notes: Component } | null = null;
+    const frame = () => {
+      const { clientWidth: width, clientHeight: height } = container;
+      if (shown) camera.setViewOffset(width, height, panel.offsetWidth / 2, 0, width, height);
+      else camera.clearViewOffset();
+    };
+    const showInfo = () => {
+      const album = room.browsing?.album ?? null;
+      if (album === (shown?.album ?? null)) return;
+      shown?.notes.unload();
+      shown = null;
+      panel.empty();
+      panel.toggleClass("is-hidden", !album);
+      frame();
+      const file = album && vault.getFileByPath(album.id);
+      if (!album || !file) return;
+      const notes = new Component();
+      notes.load();
+      shown = { album, notes };
+      const header = albumHeader(album);
+      panel.createEl("h2", { text: header.title });
+      panel.createDiv({ cls: "record-room-info-meta", text: header.meta });
+      const body = panel.createDiv({ cls: "markdown-rendered" });
+      void vault.cachedRead(file).then((text) => {
+        if (shown?.notes !== notes) return;
+        const end = this.app.metadataCache.getFileCache(file)?.frontmatterPosition?.end.offset ?? 0;
+        return MarkdownRenderer.render(this.app, text.slice(end).trim(), body, file.path, notes);
+      });
+    };
+    this.registerDomEvent(panel, "click", (e) => {
+      const link = (e.target as HTMLElement).closest("a.internal-link");
+      const href = link?.getAttribute("data-href") ?? link?.getAttribute("href");
+      if (!href || !shown) return;
+      e.preventDefault();
+      void this.app.workspace.openLinkText(href, shown.album.id, e.metaKey || e.ctrlKey);
+    });
     let flight: { eye: Vector3; look: Vector3 } | null = null;
     let home: { eye: Vector3; look: Vector3 } | null = null;
     const enter = (bin: number, depth: number) => {
@@ -98,15 +138,18 @@ export class RecordRoomView extends ItemView {
       controls.enabled = false;
       flight = room.viewpoint();
       tooltip.addClass("is-hidden");
+      showInfo();
     };
     const flip = (delta: number) => {
       room.step(delta);
       flight = room.viewpoint();
+      showInfo();
     };
     const leave = () => {
       if (!room.browsing) return;
       room.browse(null);
       flight = home;
+      showInfo();
     };
     const open = (path: string, newTab: boolean) => {
       const file = vault.getFileByPath(path);
@@ -192,6 +235,7 @@ export class RecordRoomView extends ItemView {
       if (!width || !height) return;
       renderer.setSize(width, height);
       camera.aspect = width / height;
+      frame();
       camera.updateProjectionMatrix();
     };
     this.resize();
@@ -219,6 +263,7 @@ export class RecordRoomView extends ItemView {
 
     this.teardown = () => {
       renderer.setAnimationLoop(null);
+      shown?.notes.unload();
       controls.dispose();
       room.dispose();
       renderer.dispose();

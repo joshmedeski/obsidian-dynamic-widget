@@ -1,8 +1,11 @@
-import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
 import { registerGalaxyRoutes } from './galaxy-server';
 import { createCoverCache } from './cover-cache';
+import { createCollections } from './collections-data';
+import { CollectionSortView, openCollectionPicker, SORT_ALL, VIEW_TYPE_COLLECTION_SORT } from './collection-sort-view';
+import { shootRooms } from './room-shots';
 import { collectRecordRoomData } from './record-room-data';
 import { RecordRoomView, VIEW_TYPE_RECORD_ROOM } from './record-room-view';
 import { collectVideoStoreData } from './video-store-data';
@@ -38,20 +41,24 @@ import { dayFileNameRegex, FOLDER_ICONS, formatDayNoteTitle, isFilePrivate, note
 
 interface PluginData {
   privateMode: boolean;
+  tmdbKey: string;
 }
 
-const DEFAULT_DATA: PluginData = { privateMode: false };
+const DEFAULT_DATA: PluginData = { privateMode: false, tmdbKey: '' };
 
 const COVER_WARM_DELAY_MS = 5000;
 
 export default class DynamicWidgetPlugin extends Plugin {
   private editorFooter = new EditorFooter();
   privateMode = false;
+  tmdbKey = '';
   private statusBarEl: HTMLElement | null = null;
 
   async onload() {
     const data = (await this.loadData()) as PluginData | null;
     this.privateMode = data?.privateMode ?? DEFAULT_DATA.privateMode;
+    this.tmdbKey = data?.tmdbKey ?? DEFAULT_DATA.tmdbKey;
+    this.addSettingTab(new DynamicWidgetSettingTab(this.app, this));
 
     this.editorFooter.attach(this);
 
@@ -103,10 +110,29 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
-    const covers = createCoverCache(this.app, this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`);
-    registerGalaxyRoutes(this, covers);
+    const pluginDir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
+    const covers = createCoverCache(this.app, pluginDir);
+    const collections = createCollections(this.app, pluginDir, () => this.tmdbKey, covers);
+    registerGalaxyRoutes(this, covers, collections);
+    const shoot = () => shootRooms(this.app, pluginDir, covers, collections);
+    this.addCommand({ id: 'regenerate-room-screenshots', name: 'Regenerate room screenshots', callback: () => void shoot() });
     this.registerView(VIEW_TYPE_RECORD_ROOM, (leaf) => new RecordRoomView(leaf, covers));
-    this.registerView(VIEW_TYPE_VIDEO_STORE, (leaf) => new VideoStoreView(leaf, covers));
+    this.registerView(VIEW_TYPE_VIDEO_STORE, (leaf) => new VideoStoreView(leaf, covers, collections));
+    this.registerView(
+      VIEW_TYPE_COLLECTION_SORT,
+      (leaf) => new CollectionSortView(leaf, collections, () => void this.activateVideoStoreView()),
+    );
+    const sortCollection = async (path: string) => {
+      const leaf = this.app.workspace.getLeaf('tab');
+      await leaf.setViewState({ type: VIEW_TYPE_COLLECTION_SORT, state: { path }, active: true });
+      this.app.workspace.revealLeaf(leaf);
+    };
+    this.addCommand({
+      id: 'sort-collection',
+      name: 'Sort Collection…',
+      callback: () => openCollectionPicker(this.app, collections, (collection) => void sortCollection(collection.file.path)),
+    });
+    this.addCommand({ id: 'sort-all-collections', name: 'Sort All Collections', callback: () => void sortCollection(SORT_ALL) });
     this.registerView(VIEW_TYPE_LIBRARY, (leaf) => new LibraryView(leaf, covers));
     this.app.workspace.onLayoutReady(() => {
       const timer = window.setTimeout(() => {
@@ -114,7 +140,7 @@ export default class DynamicWidgetPlugin extends Plugin {
           const file = a.cover ? this.app.vault.getFileByPath(a.cover) : null;
           return file ? [file] : [];
         });
-        void covers.warm(files);
+        void covers.warm(files).then(shoot);
       }, COVER_WARM_DELAY_MS);
       this.register(() => window.clearTimeout(timer));
     });
@@ -311,13 +337,17 @@ export default class DynamicWidgetPlugin extends Plugin {
     this.updateStatusBar();
   }
 
+  async savePluginData(): Promise<void> {
+    await this.saveData({ privateMode: this.privateMode, tmdbKey: this.tmdbKey } satisfies PluginData);
+  }
+
   private isFilePrivateCheck(file: TFile): boolean {
     return file.path.startsWith('Relationships/') || isFilePrivate(this.app, file);
   }
 
   private async togglePrivateMode(): Promise<void> {
     this.privateMode = !this.privateMode;
-    await this.saveData({ privateMode: this.privateMode } satisfies PluginData);
+    await this.savePluginData();
     this.updateStatusBar();
 
     if (this.privateMode) {
@@ -572,5 +602,28 @@ export default class DynamicWidgetPlugin extends Plugin {
     // reload and rebuilds the views once onload re-registers the view types --
     // that is what lets Hot-Reload swap in a new build without the sidebar
     // disappearing. Detaching here would close the user's panes on every save.
+  }
+}
+
+class DynamicWidgetSettingTab extends PluginSettingTab {
+  constructor(
+    app: App,
+    private plugin: DynamicWidgetPlugin,
+  ) {
+    super(app, plugin);
+  }
+
+  display(): void {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName('TMDB key')
+      .setDesc('API key or read access token from themoviedb.org, used for video store collections.')
+      .addText((text) => {
+        text.inputEl.type = 'password';
+        text.setValue(this.plugin.tmdbKey).onChange(async (value) => {
+          this.plugin.tmdbKey = value.trim();
+          await this.plugin.savePluginData();
+        });
+      });
   }
 }

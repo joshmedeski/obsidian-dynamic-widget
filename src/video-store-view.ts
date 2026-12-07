@@ -1,10 +1,11 @@
 import { ItemView, type WorkspaceLeaf } from "obsidian";
 import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, type Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { POSTER_PREFIX } from "./collections";
+import { type Collections, tmdbPage } from "./collections-data";
 import type { CoverCache } from "./cover-cache";
 import { walker } from "./record-room-scene";
 import { openInTab } from "./utils";
-import { collectVideoStoreData } from "./video-store-data";
 import { BACKGROUND, createVideoStore, describe } from "./video-store-scene";
 
 export const VIEW_TYPE_VIDEO_STORE = "video-store-view";
@@ -21,6 +22,7 @@ export class VideoStoreView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     private covers: CoverCache,
+    private collections: Collections,
   ) {
     super(leaf);
   }
@@ -43,7 +45,7 @@ export class VideoStoreView extends ItemView {
   // biome-ignore lint/suspicious/useAwait: Obsidian's API requires this to be async
   async onOpen(): Promise<void> {
     this.contentEl.addClass("record-room-view");
-    this.app.workspace.onLayoutReady(() => this.render());
+    this.app.workspace.onLayoutReady(() => void this.render());
   }
 
   // biome-ignore lint/suspicious/useAwait: Obsidian's API requires this to be async
@@ -55,7 +57,9 @@ export class VideoStoreView extends ItemView {
     this.resize();
   }
 
-  private render(): void {
+  private async render(): Promise<void> {
+    const data = await this.collections.videoStoreData();
+    if (!this.contentEl.isConnected) return;
     this.teardown();
     this.contentEl.empty();
     const container = this.contentEl.createDiv({ cls: "record-room-stage" });
@@ -66,10 +70,11 @@ export class VideoStoreView extends ItemView {
     container.appendChild(renderer.domElement);
 
     const vault = this.app.vault;
-    const store = createVideoStore(collectVideoStoreData(this.app), async (path) => {
+    const store = createVideoStore(data, async (path, full) => {
+      if (path.startsWith(POSTER_PREFIX)) return this.collections.poster(path, full);
       const file = vault.getFileByPath(path);
       if (!file) throw new Error(`No cover at ${path}`);
-      return this.covers.get(file);
+      return full ? vault.readBinary(file) : this.covers.get(file);
     });
     const scene = new Scene();
     scene.background = new Color(BACKGROUND);
@@ -108,6 +113,7 @@ export class VideoStoreView extends ItemView {
     const open = (path: string, newTab: boolean) => {
       const file = vault.getFileByPath(path);
       if (file) openInTab(this.app, file, newTab);
+      else if (/^(movie|tv)\/\d+$/.test(path)) window.open(tmdbPage(path));
     };
 
     this.contentEl.tabIndex = 0;

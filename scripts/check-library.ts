@@ -4,6 +4,7 @@ import {
   CASE_D,
   PER_SHELF,
   READ,
+  TABLE,
   ROW_PITCH,
   TO_READ,
   WALL_X,
@@ -70,5 +71,15 @@ for (const [key] of perShelf) {
 const small = libraryLayout([book("Only One", [], 0, true)]);
 assert.equal(small.bays, 3, "a tiny library still gets a small bookcase");
 assert.equal(small.slots[0].bay, 2, "and the books sit at the door end");
+
+const nowReading = { ...book("Hope and Help", ["Claire Weekes"]), reading: true };
+const withTable = libraryLayout([...books, nowReading]);
+const onTable = withTable.slots[withTable.stock.lastIndexOf(nowReading)];
+assert.equal(withTable.stock.at(-1), nowReading, "the table copies come after the shelves");
+assert.ok(onTable.row < 0 && Math.hypot(onTable.x - TABLE.x, onTable.z - TABLE.z) < TABLE.top, "and lie on the coffee table");
+assert.ok(Math.abs(onTable.y - onTable.t / 2 - (TABLE.h + TABLE.slab / 2)) < 1e-9, "resting on its top");
+assert.equal(withTable.stock.filter((b) => b === nowReading).length, 2, "and stay on their shelf too");
+const two = libraryLayout([...books, nowReading, { ...book("Grit", ["Angela Duckworth"]), reading: true }]).slots.filter((s) => s.row < 0);
+assert.ok(Math.hypot(two[0].x - two[1].x, two[0].z - two[1].z) > 0.25 && two[0].yaw !== two[1].yaw, "two books I'm reading lie apart, at different angles");
 
 console.log("library ok");

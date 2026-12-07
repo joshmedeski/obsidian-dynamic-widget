@@ -38,17 +38,18 @@ Build in this order, one file each, named `<room>.ts`, `<room>-data.ts`, `<room>
 
 Then `npm test && npm run build`, and ask the user to check it in Obsidian (the build writes straight into the vault).
 
-8. **Screenshot and Views card, every time.** Every room gets a card on the Views page (`/obsidian-dynamic-widget`, `homePage` in `src/galaxy-server.ts`): take a screenshot of the room from its starting eye, save it as `public/<short>.jpg`, and add `{ route, title }` to `views`. The card links to the room's web page, so a new room ships with Phase 2's route and bundle too.
+8. **A door, and start at it.** Every room has a door; its `eye` stands just inside it, and `look` comes from `startLook` (45° from straight in, toward the far corner away from the door), so the room fills the view on load in Obsidian, on the web page, in the headset (`standAtEye` subtracts `startYaw`) and in the generated screenshot.
+9. **Screenshot and Views card, every time.** Every room gets a card on the Views page (`/obsidian-dynamic-widget`, `homePage` in `src/galaxy-server.ts`): add `{ route, title }` to `views`, and add the room to `rooms` in `src/room-shots.ts` (its scene must return `settled()`, `eye`, `look`, `far`), which renders the card's screenshot from the start pose on every plugin load. Never take one by hand. The card links to the room's web page, so a new room ships with Phase 2's route and bundle too.
 
 ## Phase 2: WebXR page
 
-Needed for the Views card (step 8), so it ships with every room.
+Needed for the Views card (step 9), so it ships with every room.
 
 1. `src/<short>-web.ts`, copied from `videos-web.ts` (runs on import; never import it from plugin code).
 2. `vite.web.config.ts`: add the entry to the `source` map.
 3. `package.json`: a `dev:<short>` script and a `WEB_ENTRY=<short>` step in `build`.
 4. `src/galaxy-server.ts`: a route const, an entry in `views`, and a `withCovers(...)` call.
-5. `public/<short>.jpg`: the screenshot from step 8.
+5. `src/room-shots.ts`: an entry in `rooms`, so the card gets its generated screenshot.
 6. `CLAUDE.md`: the headset paragraph and the `npm run dev:<short>` row.
 
 ## Rules

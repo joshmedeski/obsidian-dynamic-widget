@@ -11,7 +11,7 @@ export const ROW_PITCH = 0.3;
 export const SHELF_LEAN = 0.2;
 export const LEDGE_FRONT = SHELF_D - 0.03;
 export const UNIT_H = ROW_BASE + (ROWS - 1) * ROW_PITCH + CASE.h + 0.14;
-export const SIGN_H = 0.32;
+export const SIGN_H = 0.18;
 export const SIGN_Y = UNIT_H + 0.12 + SIGN_H / 2;
 export const STORE_H = 2.9;
 export const FRONT_ZONE = 2.8;
@@ -23,7 +23,6 @@ export const SPINE = 0.04;
 export const GONDOLA_D = 2 * SHELF_D + SPINE;
 export const FACE_GAP = 0.035;
 export const MIN_SECTION = 2 * BAY_COLS;
-export const NEW_RELEASES = "New Releases";
 export const CATCH_ALL = "Movies";
 export const TELEVISION = "Television";
 const WALK_MARGIN = 0.35;
@@ -47,6 +46,8 @@ export interface Title {
   kind: "movie" | "tv show";
   genres?: string[];
   released?: number;
+  collection?: string;
+  watch?: "seen" | "want";
 }
 
 export interface Bay {
@@ -142,17 +143,14 @@ export function slotIn(bay: Bay, bayIndex: number, k: number): Slot {
 }
 
 export function storeLayout<T extends Title>(titles: T[]): StoreLayout<T> {
-  const fresh = newReleases(titles);
-  const isFresh = new Set(fresh);
   const counts = new Map<string, number>();
-  for (const t of titles) if (!isFresh.has(t)) counts.set(sectionOf(t), (counts.get(sectionOf(t)) ?? 0) + 1);
+  for (const t of titles) counts.set(sectionOf(t), (counts.get(sectionOf(t)) ?? 0) + 1);
   const shelvedUnder = (t: T) => {
     const name = sectionOf(t);
     return name === TELEVISION || (counts.get(name) ?? 0) >= MIN_SECTION ? name : CATCH_ALL;
   };
-  const sections: { name: string; items: T[] }[] = fresh.length ? [{ name: NEW_RELEASES, items: fresh }] : [];
+  const sections: { name: string; items: T[] }[] = [];
   for (const t of shelfOrder(titles, shelvedUnder)) {
-    if (isFresh.has(t)) continue;
     const name = shelvedUnder(t);
     const last = sections[sections.length - 1];
     if (last?.name === name) last.items.push(t);

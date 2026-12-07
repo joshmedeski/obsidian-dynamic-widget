@@ -1,5 +1,6 @@
 import type { App } from "obsidian";
 import type { VideoStoreData } from "./video-store-scene";
+import { titleKey } from "./collections";
 import { findCover, isFilePrivate, noteDisplayName, simplifyWikiLink } from "./utils";
 
 const KINDS = new Set(["movie", "tv show"]);
@@ -12,11 +13,13 @@ export function collectVideoStoreData(app: App): VideoStoreData {
     const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
     if (!frontmatter || !KINDS.has(frontmatter.type) || isFilePrivate(app, file)) return [];
     const found = findCover(app, frontmatter.cover, file.path);
+    const kind = frontmatter.type as "movie" | "tv show";
     return [
       {
         id: file.path,
         title: noteDisplayName(app, file),
-        kind: frontmatter.type as "movie" | "tv show",
+        kind,
+        tmdb: frontmatter.tmdb ? titleKey(kind === "tv show" ? "tv" : "movie", String(frontmatter.tmdb)) : undefined,
         genres: strings(frontmatter.genres),
         formats: strings(frontmatter.formats ?? frontmatter.format),
         released: Date.parse(String(frontmatter.released ?? "")) || 0,

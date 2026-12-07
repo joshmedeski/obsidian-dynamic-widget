@@ -21,8 +21,8 @@ export const DISPLAYS_PER_CABINET = SHELF_TOPS.length * DISPLAY_COLUMNS;
 export const RECENT_DAYS = 60;
 const SIDE_GAP = 0.1;
 const BEHIND = 0.6;
-export const ROOM_WIDTH = CABINET_LENGTH + 2 * (BIN_DEPTH + SIDE_GAP);
-export const ROOM_DEPTH = BIN_DEPTH + 2 * CABINET_LENGTH + BEHIND;
+export const ROOM_WIDTH = 2 * CABINET_LENGTH + 2 * (BIN_DEPTH + SIDE_GAP);
+export const ROOM_DEPTH = BIN_DEPTH + CABINET_LENGTH + BEHIND;
 export const ROOM_HEIGHT = 2.6;
 export const WALL_Z = -ROOM_DEPTH / 2;
 export const FRONT_EDGE = WALL_Z + BIN_DEPTH;
@@ -45,17 +45,16 @@ export interface Cabinet {
 const side = ROOM_WIDTH / 2;
 const left = Math.PI / 2;
 export const CABINETS: Cabinet[] = [
-  { name: "left back", x: -side, z: FRONT_EDGE + 1.5 * CABINET_LENGTH, yaw: left },
-  { name: "left front", x: -side, z: FRONT_EDGE + 0.5 * CABINET_LENGTH, yaw: left },
-  { name: "front", x: 0, z: WALL_Z, yaw: 0 },
-  { name: "right front", x: side, z: FRONT_EDGE + 0.5 * CABINET_LENGTH, yaw: -left },
-  { name: "right back", x: side, z: FRONT_EDGE + 1.5 * CABINET_LENGTH, yaw: -left },
+  { name: "left", x: -side, z: FRONT_EDGE + 0.5 * CABINET_LENGTH, yaw: left },
+  { name: "front left", x: -0.5 * CABINET_LENGTH, z: WALL_Z, yaw: 0 },
+  { name: "front right", x: 0.5 * CABINET_LENGTH, z: WALL_Z, yaw: 0 },
+  { name: "right", x: side, z: FRONT_EDGE + 0.5 * CABINET_LENGTH, yaw: -left },
 ];
 export interface Shelf extends Cabinet {
   length: number;
 }
 
-const CABINET_PRIORITY = ["front", "left front", "right front", "left back", "right back"];
+const CABINET_PRIORITY = ["front left", "front right", "left", "right"];
 
 export function toWorld(cabinet: Cabinet, x: number, y: number, z: number): { x: number; y: number; z: number } {
   const c = Math.cos(cabinet.yaw);
@@ -173,6 +172,13 @@ export interface RecordInfo {
   artist: string;
   genres?: string[];
   released?: number;
+}
+
+export function albumHeader(record: RecordInfo, locale?: string): { title: string; meta: string } {
+  const suffix = record.artist ? ` - ${record.artist}` : "";
+  const title = suffix && record.title.endsWith(suffix) ? record.title.slice(0, -suffix.length) : record.title;
+  const released = record.released ? new Date(record.released).toLocaleDateString(locale, { timeZone: "UTC", dateStyle: "long" }) : "";
+  return { title, meta: [record.artist, released].filter(Boolean).join(" · ") };
 }
 
 export const SECTIONS = ["Soundtrack", "Christmas"];

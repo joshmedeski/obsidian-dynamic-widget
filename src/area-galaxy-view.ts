@@ -3,7 +3,7 @@ import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { type Cluster, type Vec3, spreadLabels } from "./area-galaxy";
 import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
-import { BACKGROUND, FLY_SECONDS, ISO_AZIMUTH, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease } from "./area-galaxy-scene";
+import { BACKGROUND, FLY_SECONDS, SKY_DISTANCE, WORLD_PER_SIZE, createGalaxyScene, ease, homeDirection, homePose } from "./area-galaxy-scene";
 import { CONTROLS, HOME, type Stop, createTrail } from "./galaxy-nav";
 import { openInTab } from "./utils";
 
@@ -24,8 +24,6 @@ const NORTH_VIEW_CORES = 2;
 const INSIDE_CORES = 0.5;
 const FIND_DISTANCE = 0.06;
 let searchLists = 0;
-const HOME_ELEVATION = (42 * Math.PI) / 180;
-const FIT_RADIUS = 0.8;
 const FIT_EDGE = 0.04;
 const FIT_TOP_ROOM = 0.1;
 
@@ -114,42 +112,12 @@ export class AreaGalaxyView extends ItemView {
     const scene = new Scene();
     scene.add(sky, galaxyScene.root);
     const camera = new PerspectiveCamera(FOV, 1, 0.5, galaxy.radius * (SKY_DISTANCE + 7));
-    const homeDirection = new Vector3(
-      Math.sin(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
-      Math.sin(HOME_ELEVATION),
-      Math.cos(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
-    );
     const home = { camera: homeDirection.clone().multiplyScalar(galaxy.radius * 2), target: new Vector3() };
     let fitted = false;
-    const rim = Array.from({ length: 64 }, (_, k) => {
-      const a = (k / 64) * Math.PI * 2;
-      return new Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(galaxy.radius * FIT_RADIUS);
-    });
-    const towardCamera = new Vector3(homeDirection.x, 0, homeDirection.z).normalize();
     const fitHome = () => {
-      const probe = new PerspectiveCamera(FOV, camera.aspect, 0.1, galaxy.radius * 50);
-      const tanHalf = Math.tan((FOV * Math.PI) / 360);
-      const target = new Vector3();
-      let distance = galaxy.radius * 2;
-      const point = new Vector3();
-      for (let step = 0; step < 24; step++) {
-        probe.position.copy(target).addScaledVector(homeDirection, distance);
-        probe.lookAt(target);
-        probe.updateMatrixWorld();
-        let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
-        for (const p of rim) {
-          point.copy(p).project(probe);
-          minX = Math.min(minX, point.x);
-          maxX = Math.max(maxX, point.x);
-          minY = Math.min(minY, point.y);
-          maxY = Math.max(maxY, point.y);
-        }
-        const tooHigh = maxY - (1 - FIT_TOP_ROOM - FIT_EDGE);
-        target.addScaledVector(towardCamera, (-tooHigh * distance * tanHalf) / Math.sin(HOME_ELEVATION));
-        distance *= Math.max((maxY - minY) / (2 - FIT_TOP_ROOM - 2 * FIT_EDGE), (maxX - minX) / 2 / (1 - FIT_EDGE));
-      }
-      home.target.copy(target);
-      home.camera.copy(target).addScaledVector(homeDirection, distance);
+      const pose = homePose(galaxy.radius, FOV, camera.aspect, FIT_EDGE, FIT_TOP_ROOM);
+      home.target.copy(pose.target);
+      home.camera.copy(pose.camera);
       if (!fitted) {
         camera.position.copy(home.camera);
         controls.target.copy(home.target);

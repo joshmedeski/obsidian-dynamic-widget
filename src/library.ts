@@ -41,6 +41,13 @@ export const WALL_X = ROOM_W / 2;
 export const FACE_X = WALL_X - CASE_D;
 export const READ = "Read";
 export const TO_READ = "To Read";
+export const TABLE = { x: 0.55, z: -0.9, top: 0.58, lower: 0.48, h: 0.4, slab: 0.07, color: "#ddd5c8" };
+const TABLE_SPOTS = [
+  { dx: -0.14, dz: 0.08, yaw: 0.35 },
+  { dx: 0.16, dz: -0.12, yaw: -0.6 },
+  { dx: 0.12, dz: 0.3, yaw: 1.2 },
+  { dx: -0.2, dz: -0.25, yaw: -0.15 },
+];
 const YAW = -Math.PI / 2;
 
 export interface Book {
@@ -48,6 +55,7 @@ export interface Book {
   authors: string[];
   released?: number;
   read: boolean;
+  reading?: boolean;
 }
 
 export interface Slot {
@@ -138,6 +146,24 @@ export function libraryLayout<T extends Book & { id: string }>(books: T[]) {
       }
     });
     bay += spans[k];
+  });
+  const tops = TABLE_SPOTS.map(() => TABLE.h + TABLE.slab / 2);
+  shelfOrder(books.filter((b) => b.reading)).forEach((book, i) => {
+    const size = bookSize(book.id);
+    const k = i % TABLE_SPOTS.length;
+    const spot = TABLE_SPOTS[k];
+    slots.push({
+      x: TABLE.x + spot.dx,
+      y: tops[k] + size.t / 2,
+      z: TABLE.z + spot.dz,
+      ...size,
+      yaw: YAW + spot.yaw,
+      tilt: Math.PI / 2,
+      bay: -1,
+      row: -1,
+    });
+    stock.push(book);
+    tops[k] += size.t;
   });
   return { stock, slots, sections: marks, bays, caseLength, roomD, backZ, bayZ };
 }

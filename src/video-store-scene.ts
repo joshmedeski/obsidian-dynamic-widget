@@ -9,6 +9,7 @@ import {
   type Material,
   Mesh,
   MeshBasicMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   type Raycaster,
@@ -17,13 +18,12 @@ import {
   Shape,
   Vector3,
 } from "three";
-import { COVER_PX, LABEL_H, canvasTexture, caption, decodeImage, drywall, hue, limiter, metricUVs, wrap } from "./record-room-scene";
+import { COVER_PX, DETAIL_PX, startLook, LABEL_H, canvasTexture, caption, closeUp, decodeImage, drywall, hue, limiter, metricUVs, wrap } from "./record-room-scene";
 import {
   BAY_W,
   CASE,
   FACE_GAP,
   LEDGE_FRONT,
-  NEW_RELEASES,
   ROW_UNIT,
   ROW_BASE,
   ROW_PITCH,
@@ -46,6 +46,7 @@ export interface StoreVideo extends Title {
   formats: string[];
   cover: string | null;
   coverIssue?: string;
+  tmdb?: string;
 }
 
 export interface VideoStoreData {
@@ -79,7 +80,6 @@ const SHELF_METAL = "#cfd2d6";
 const PRICE_STRIP = "#f2c230";
 const SIGN_PX_PER_M = 420;
 const SECTION_COLORS: Record<string, string> = {
-  [NEW_RELEASES]: "#d62828",
   [CATCH_ALL]: "#f77f00",
   [TELEVISION]: "#2a9d8f",
 };
@@ -91,10 +91,10 @@ const NEON = { w: 0.7, h: 0.28, color: "#ff3b5c" };
 const COUNTER = { length: 2.0, depth: 0.6, height: 1.0, front: "#7a1f3d", top: "#e8e2d4", fromFront: 1.4, fromWall: 0.8 };
 const CRT = { w: 0.46, h: 0.4, d: 0.42, color: "#2b2b2e" };
 const CANDY = ["#e63946", "#f4a261", "#2a9d8f", "#e9c46a", "#8338ec", "#ff006e", "#3a86ff", "#06d6a0"];
-const STANDEE = { w: 0.8, h: 1.2, lift: 0.08 };
 const AMBIENT = 1.5;
 const OVERHEAD = 0.9;
 const FLICKER_ODDS = 0.08;
+const SHRINK_WRAP_GLOSS = 0.05;
 
 type Disposable = { dispose(): void };
 type CaseMesh = Mesh<BoxGeometry, Material[]>;
@@ -170,6 +170,8 @@ function ceilingTile(): CanvasTexture {
   return texture;
 }
 
+const SIGN_TEXT = 0.45;
+
 function signTexture(label: string, width: number, height: number, background: string): CanvasTexture {
   const [w, h] = [Math.round(width * SIGN_PX_PER_M), Math.round(height * SIGN_PX_PER_M)];
   const { ctx, texture } = canvasTexture(w, h);
@@ -179,8 +181,8 @@ function signTexture(label: string, width: number, height: number, background: s
   ctx.lineWidth = h * 0.05;
   ctx.strokeRect(h * 0.08, h * 0.08, w - h * 0.16, h - h * 0.16);
   const text = label.toUpperCase();
-  ctx.font = `900 ${h * 0.5}px Impact, "Arial Black", system-ui, sans-serif`;
-  const size = Math.min(h * 0.5, (h * 0.5 * (w - h * 0.6)) / Math.max(1, ctx.measureText(text).width));
+  ctx.font = `900 ${h * SIGN_TEXT}px Impact, "Arial Black", system-ui, sans-serif`;
+  const size = Math.min(h * SIGN_TEXT, (h * SIGN_TEXT * (w - h * 0.6)) / Math.max(1, ctx.measureText(text).width));
   ctx.font = `900 ${size}px Impact, "Arial Black", system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -226,7 +228,7 @@ function drawPlaceholder(ctx: CanvasRenderingContext2D, video: StoreVideo): void
 
 export function createVideoStore(
   data: VideoStoreData,
-  loadCover: (path: string) => Promise<ArrayBuffer>,
+  loadCover: (path: string, full?: boolean) => Promise<ArrayBuffer>,
   onCoverIssue: (video: StoreVideo, issue: string) => void = (video, issue) =>
     console.warn(`Video Store: no cover for ${describe(video)}: ${issue}`),
 ) {
@@ -339,6 +341,7 @@ export function createVideoStore(
     bluray: standard(CASE_BLURAY, { roughness: 0.35 }),
   };
   const covers = new Map<string, MeshStandardMaterial>();
+  const loading: Promise<unknown>[] = [];
   const coverQueue = limiter(COVER_CONCURRENCY);
   const coverFor = (video: StoreVideo): MeshStandardMaterial => {
     const cached = covers.get(video.id);
@@ -346,17 +349,20 @@ export function createVideoStore(
     const { ctx, texture } = canvasTexture(COVER_W, COVER_H);
     own(texture);
     drawPlaceholder(ctx, video);
-    const material = standard("#ffffff", { map: texture, roughness: 0.4 });
+    const material =
+      video.watch === "want"
+        ? own(new MeshPhysicalMaterial({ color: "#ffffff", map: texture, roughness: 0.4, clearcoat: 1, clearcoatRoughness: SHRINK_WRAP_GLOSS }))
+        : standard("#ffffff", { map: texture, roughness: 0.4 });
     covers.set(video.id, material);
     if (video.cover) {
       const path = video.cover;
-      void coverQueue(async () => decodeImage(await loadCover(path), path))
+      loading.push(coverQueue(async () => decodeImage(await loadCover(path), path))
         .then((image) => {
           ctx.drawImage(image, 0, 0, COVER_W, COVER_H);
           if (image instanceof ImageBitmap) image.close();
           texture.needsUpdate = true;
         })
-        .catch((error: unknown) => onCoverIssue(video, `${path} couldn't be loaded (${String(error)})`));
+        .catch((error: unknown) => onCoverIssue(video, `${path} couldn't be loaded (${String(error)})`)));
     }
     return material;
   };
@@ -463,16 +469,7 @@ export function createVideoStore(
   block(1.1, 0.22, 0.02, rewind, kind, 0, 1.7, 0.02);
 
   const eyeZ = Math.min(halfD - ENTRY_GAP, layout.walk.zMax);
-  const star = picks[1] ?? picks[0];
-  if (star) {
-    const [x, z] = [halfW - SHELF_D - 0.5, Math.min(eyeZ - 1, -halfD + SHELF_D + 0.6 + (layout.bays.filter((b) => b.wall === "right").length * BAY_W))];
-    const stand = at(x, z, Math.atan2(-x, eyeZ - z));
-    const art = coverFor(star);
-    const board = standard("#c9a77c", { roughness: 0.9 });
-    block(STANDEE.w, STANDEE.h, 0.01, [board, board, board, board, art, board], stand, 0, STANDEE.lift + STANDEE.h / 2, 0);
-    const foot = block(0.04, STANDEE.h * 0.7, 0.01, board, stand, 0, STANDEE.h * 0.35, -0.18);
-    foot.rotation.x = 0.45;
-  }
+  const entryX = -doorX;
 
   const pull = cases.map(() => 0);
   let cursor: number | null = null;
@@ -491,22 +488,26 @@ export function createVideoStore(
     label.material.dispose();
     label = null;
   };
+  const lit = closeUp((path) => loadCover(path, true));
   const browse = (index: number | null) => {
     if (index === cursor) return;
     dropLabel();
     cursor = index;
+    lit.show(index === null ? null : coverFor(layout.stock[index]), index === null ? null : layout.stock[index].cover, DETAIL_PX, DETAIL_PX * 1.5);
     if (index === null) return;
     const video = layout.stock[index];
     const year = video.released ? String(new Date(video.released).getUTCFullYear()) : "";
-    label = caption(video.title, [year, video.kind === "tv show" ? "TV" : video.formats[0] ?? ""].filter(Boolean).join(" · "), CASE.w * 2.4);
+    const watch = video.watch === "seen" ? "Seen" : video.watch === "want" ? "Want to see" : "";
+    label = caption(video.title, [year, video.kind === "tv show" ? "TV" : video.formats[0] ?? "", watch].filter(Boolean).join(" · "), CASE.w * 2.4);
     label.position.set(0, CASE.h / 2 + LABEL_GAP + LABEL_H / 2, CASE.d / 2 + 0.002);
     cases[index].add(label);
   };
 
   return {
     root,
-    eye: new Vector3(0, EYE_HEIGHT, eyeZ),
-    look: new Vector3(0, EYE_HEIGHT - 0.002, eyeZ - 0.01),
+    settled: () => Promise.allSettled(loading),
+    eye: new Vector3(entryX, EYE_HEIGHT, eyeZ),
+    look: new Vector3().copy(startLook({ x: entryX, y: EYE_HEIGHT, z: eyeZ }, 0.002)),
     walk: layout.walk,
     far: Math.max(width, depth) * 3,
     pick(raycaster: Raycaster): { video: StoreVideo; index: number } | null {
@@ -543,6 +544,7 @@ export function createVideoStore(
     },
     dispose(): void {
       dropLabel();
+      lit.dispose();
       for (const d of disposables) d.dispose();
     },
   };

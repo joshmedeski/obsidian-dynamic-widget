@@ -1,4 +1,4 @@
-import { Color, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { Color, Object3D, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRButton } from "three/examples/jsm/webxr/VRButton.js";
 import {
@@ -6,10 +6,14 @@ import {
   CAMERA_FAR,
   EYE,
   LOOK,
+  startYaw,
   type RecordRoomData,
   createRecordRoom,
   walker,
 } from "./record-room-scene";
+import { parseNote } from "./note-markdown";
+import { type NotePanel, notePanel } from "./note-panel";
+import { SLEEVE, albumHeader } from "./record-room";
 import { connect } from "./web-shell";
 
 const DRAG_THRESHOLD_M = 0.015;
@@ -23,7 +27,14 @@ const FLIP_WHEEL = 60;
 const FLY_EASE = 8;
 const ARRIVED_M = 0.005;
 const MAX_FRAME_S = 0.1;
-const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: 1, KeyK: 1, ArrowUp: -1 };
+const PANEL_W = 0.34;
+const PANEL_H = SLEEVE * 1.3;
+const PANEL_GAP = 0.015;
+const PANEL_TURN = 0.35;
+const VIEW_DISTANCE = 0.72;
+const WHEEL_SCROLL_M = 0.0005;
+const SCROLL_GAIN = 1.5;
+const FLIP_KEYS: Record<string, number> = { KeyJ: -1, ArrowDown: -1, KeyK: 1, ArrowUp: 1 };
 
 async function main(): Promise<void> {
   const connection = await connect<RecordRoomData>();
@@ -38,11 +49,11 @@ async function main(): Promise<void> {
   document.body.appendChild(renderer.domElement);
   document.body.appendChild(VRButton.createButton(renderer));
 
-  const room = createRecordRoom(data, async (path) => {
-    const response = await fetch(`${base}/cover?path=${encodeURIComponent(path)}`, { headers: auth });
+  const room = createRecordRoom(data, async (path, full) => {
+    const response = await fetch(`${base}/cover?path=${encodeURIComponent(path)}${full ? "&full=1" : ""}`, { headers: auth });
     if (!response.ok) throw new Error(`Cover ${response.status}`);
     return response.arrayBuffer();
-  });
+  }, undefined, { captions: false });
   const { root } = room;
   const scene = new Scene();
   scene.background = new Color(BACKGROUND);
@@ -65,6 +76,7 @@ async function main(): Promise<void> {
     camera.updateProjectionMatrix();
   });
 
+  const raycaster = new Raycaster();
   const head = new Vector3();
   const forward = new Vector3(0, 0, -1);
   const up = new Vector3(0, 1, 0);
@@ -75,7 +87,7 @@ async function main(): Promise<void> {
     forward.set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion()));
     forward.y = 0;
     forward.normalize();
-    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z));
+    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z) - startYaw(EYE, LOOK));
     const spot = new Vector3(EYE.x, 0, EYE.z).applyQuaternion(root.quaternion);
     root.position.set(head.x - spot.x, 0, head.z - spot.z);
   };
@@ -101,8 +113,38 @@ async function main(): Promise<void> {
   let flight: { eye: Vector3; look: Vector3 } | null = null;
   let home: { eye: Vector3; look: Vector3 } | null = null;
   const fly = () => {
-    if (!renderer.xr.isPresenting) flight = room.viewpoint();
+    if (!renderer.xr.isPresenting) flight = room.viewpoint((PANEL_GAP + PANEL_W * Math.cos(PANEL_TURN)) / 2, VIEW_DISTANCE);
   };
+  interface Info {
+    id: string;
+    panel?: NotePanel;
+    pivot: Object3D;
+  }
+  let info: Info | null = null;
+  const showInfo = () => {
+    const b = room.browsing;
+    if (b?.album.id === info?.id) return;
+    info?.pivot.removeFromParent();
+    info?.panel?.dispose();
+    info = null;
+    if (!b) return;
+    const pivot = new Object3D();
+    pivot.position.set(SLEEVE / 2 + PANEL_GAP, 0, 0.002);
+    pivot.rotation.y = -PANEL_TURN;
+    b.mesh.add(pivot);
+    const current: Info = { id: b.album.id, pivot };
+    info = current;
+    void fetch(`${base}/note?path=${encodeURIComponent(b.album.id)}`, { headers: auth })
+      .then((response) => (response.ok ? response.text() : ""))
+      .then((body) => {
+        if (info !== current) return;
+        const { title, meta } = albumHeader(b.album);
+        current.panel = notePanel(title, meta, parseNote(body), PANEL_W, PANEL_H);
+        current.panel.mesh.position.x = PANEL_W / 2;
+        pivot.add(current.panel.mesh);
+      });
+  };
+  const onPanel = () => !!info?.panel && raycaster.intersectObject(info.panel.mesh, false).length > 0;
   const browse = (bin: number | null, depth = 0) => {
     const wasOpen = room.browsing?.bin;
     if (bin === null) {
@@ -118,12 +160,14 @@ async function main(): Promise<void> {
       fly();
     }
     if (room.browsing?.bin !== wasOpen) holdInFront();
+    showInfo();
   };
   const flip = (delta: number) => {
     const bin = room.browsing?.bin;
     room.step(delta);
     fly();
     if (room.browsing?.bin !== bin) holdInFront();
+    showInfo();
   };
 
   window.addEventListener("keydown", (e) => {
@@ -139,8 +183,8 @@ async function main(): Promise<void> {
   window.addEventListener("keyup", (e) => walk.keyup(e));
   window.addEventListener("blur", () => walk.release());
 
-  const raycaster = new Raycaster();
   const tap = () => {
+    if (onPanel()) return;
     const hit = room.pick(raycaster);
     const b = room.browsing;
     if (b && hit?.album === b.album) return openNote(hit.album.id);
@@ -165,6 +209,9 @@ async function main(): Promise<void> {
     (e) => {
       if (!room.browsing) return;
       e.preventDefault();
+      pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+      if (onPanel()) return info?.panel?.scroll(e.deltaY * WHEEL_SCROLL_M);
       wheel += e.deltaY;
       while (Math.abs(wheel) >= FLIP_WHEEL) {
         flip(Math.sign(wheel));
@@ -183,6 +230,7 @@ async function main(): Promise<void> {
       grip,
       pinching: false,
       gestured: false,
+      scrolling: false,
     };
     const aim = () => {
       const origin = ray.getWorldPosition(new Vector3());
@@ -192,16 +240,19 @@ async function main(): Promise<void> {
     ray.addEventListener("selectstart", () => {
       hand.pinching = true;
       hand.gestured = false;
+      aim();
+      hand.scrolling = onPanel();
     });
     ray.addEventListener("selectend", () => {
       hand.pinching = false;
+      hand.scrolling = false;
       if (hand.gestured) return;
       aim();
       tap();
     });
     return hand;
   });
-  const gesture = { count: 0, flipped: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
+  const gesture = { count: 0, flipped: 0, lastY: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
   const yawAround = (point: Vector3, center: Vector3) => Math.atan2(point.x - center.x, point.z - center.z);
   const midpoint = (active: typeof hands) => {
     const sum = new Vector3();
@@ -216,6 +267,7 @@ async function main(): Promise<void> {
       if (!active.length) return;
       gesture.start.copy(midpoint(active));
       gesture.flipped = 0;
+      gesture.lastY = gesture.start.y;
       xrCamera().getWorldPosition(gesture.head);
       gesture.position.copy(root.position);
       gesture.quaternion.copy(root.quaternion);
@@ -224,6 +276,14 @@ async function main(): Promise<void> {
     if (!active.length) return;
     const now = midpoint(active);
     const delta = now.clone().sub(gesture.start).setY(0);
+    if (active.length === 1 && active[0].scrolling) {
+      const [hand] = active;
+      if (!hand.gestured && Math.abs(gesture.start.y - now.y) < DRAG_THRESHOLD_M) return;
+      hand.gestured = true;
+      info?.panel?.scroll((now.y - gesture.lastY) * SCROLL_GAIN);
+      gesture.lastY = now.y;
+      return;
+    }
     if (active.length === 1 && room.browsing) {
       const [hand] = active;
       const steps = Math.trunc((gesture.start.y - now.y) / FLIP_M);

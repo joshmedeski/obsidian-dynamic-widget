@@ -34,10 +34,11 @@ import {
   ROWS,
   ROW_PITCH,
   SHELF_T,
+  TABLE,
   WALL_X,
   libraryLayout,
 } from "./library";
-import { COVER_PX, LABEL_H, canvasTexture, caption, decodeImage, drywall, hue, limiter, metricUVs, oakGrain, wrap } from "./record-room-scene";
+import { COVER_PX, DETAIL_PX, startLook, LABEL_H, canvasTexture, caption, closeUp, decodeImage, drywall, hue, limiter, metricUVs, oakGrain, wrap } from "./record-room-scene";
 import { fig, plant } from "./record-room-decor";
 
 export interface LibraryBook extends Book {
@@ -52,9 +53,7 @@ export interface LibraryData {
 
 export const BACKGROUND = "#cfd8cf";
 const EYE_HEIGHT = 1.6;
-const EYE_X = -1.4;
 const EYE_BACK = 0.8;
-const LOOK_HEIGHT = 1.2;
 const WALK_MARGIN = 0.35;
 const COVER_W = COVER_PX;
 const COVER_H = Math.round(COVER_PX * 1.5);
@@ -66,13 +65,13 @@ const VIEW_DISTANCE = 0.55;
 const PULL_EASE = 10;
 const LABEL_GAP = 0.02;
 const PAGES = "#efe6d2";
+const COVER_FACE = 4;
 const WALNUT = "#6b4a32";
 const GRAIN_M = { u: 1.2, v: 0.3 };
 const MARBLE_PX = 512;
 const MARBLE_M = 2.4;
 const MARBLE = { base: [232, 226, 214], vein: "rgba(120, 112, 100, 0.35)" };
 const RUG = { w: 3.4, d: 2.8, x: 0.2, z: -0.9, color: [104, 132, 142] };
-const TABLE = { x: 0.55, z: -0.9, top: 0.58, lower: 0.48, h: 0.4, color: "#ddd5c8" };
 const SOFA = { length: 2.7, depth: 0.95, x: -0.75, z: -0.9, color: "#d99a22", pillows: ["#8fa3a8", "#e8b53a"] };
 const CHAIR = { x: 1.0, z: 0.95, yaw: -2.6, color: "#c9531c", base: "#3a2f28" };
 const STONE = "#d8cdb9";
@@ -81,7 +80,9 @@ const STAIR = { width: 1.0, rise: 0.18, run: 0.27, tread: 0.06 };
 const GLASS = { opacity: 0.12, color: "#cfe3e8" };
 const MULLION = { w: 0.06, every: 1.2, color: "#2a2a2c" };
 const TRANSOMS = [2.6, 4.4];
-const DOOR = { w: 1.1, h: 2.3, x: 0.2 };
+const DOOR = { w: 1.1, h: 2.3 };
+const ENTRY_X = -1.6;
+const PLAQUE = { w: 0.6, h: 0.11 };
 const GARDEN_GAP = 3.5;
 const TREES = 7;
 const SUN = { color: "#ffd9a6", intensity: 3.2, from: new Vector3(-9, 8, 3.5), shadow: 2048 };
@@ -260,7 +261,7 @@ function plaqueTexture(label: string): CanvasTexture {
 
 export function createLibrary(
   data: LibraryData,
-  loadCover: (path: string) => Promise<ArrayBuffer>,
+  loadCover: (path: string, full?: boolean) => Promise<ArrayBuffer>,
   onCoverIssue: (book: LibraryBook, issue: string) => void = (book, issue) =>
     console.warn(`Library: no cover for ${describe(book)}: ${issue}`),
 ) {
@@ -268,8 +269,7 @@ export function createLibrary(
   const layout = libraryLayout(data.books);
   const { roomD: ROOM_D, backZ: BACK_Z, caseLength: CASE_LENGTH, bays: BAYS, bayZ } = layout;
   const [halfW, halfD] = [ROOM_W / 2, ROOM_D / 2];
-  const EYE = new Vector3(EYE_X, EYE_HEIGHT, halfD - EYE_BACK);
-  const LOOK_AT = new Vector3(WALL_X, LOOK_HEIGHT, BACK_Z + CASE_LENGTH * 0.45);
+  const EYE = new Vector3(ENTRY_X, EYE_HEIGHT, halfD - EYE_BACK);
   const root = new Group();
   const disposables: Disposable[] = [];
   const own = <T extends Disposable>(d: T): T => {
@@ -378,11 +378,12 @@ export function createLibrary(
   for (const section of layout.sections) {
     const g = at(faceX - 0.021, bayZ(section.bay) + (section.bays * BAY_PITCH - POST) / 2, -Math.PI / 2);
     const face = standard("#ffffff", { map: own(plaqueTexture(section.label)), metalness: 0.5, roughness: 0.35 });
-    block(0.4, 0.075, 0.008, face, g, 0, CASE_H - CROWN / 2, 0);
+    block(PLAQUE.w, PLAQUE.h, 0.008, face, g, 0, CASE_H - CROWN / 2, 0);
   }
 
   const pages = standard(PAGES, { roughness: 0.9 });
   const coverQueue = limiter(COVER_CONCURRENCY);
+  const loading: Promise<unknown>[] = [];
   const books: BookMesh[] = layout.slots.map((slot, i) => {
     const book = layout.stock[i];
     const spinePx = Math.max(16, Math.round((SPINE_PX * slot.t) / slot.h));
@@ -401,7 +402,7 @@ export function createLibrary(
     root.add(mesh);
     if (book.cover) {
       const path = book.cover;
-      void coverQueue(async () => decodeImage(await loadCover(path), path))
+      loading.push(coverQueue(async () => decodeImage(await loadCover(path), path))
         .then((image) => {
           cover.ctx.drawImage(image, 0, 0, COVER_W, COVER_H);
           const tint = averageColor(image);
@@ -410,7 +411,7 @@ export function createLibrary(
           back.color.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, "srgb");
           cover.texture.needsUpdate = spine.texture.needsUpdate = true;
         })
-        .catch((error: unknown) => onCoverIssue(book, `${path} couldn't be loaded (${String(error)})`));
+        .catch((error: unknown) => onCoverIssue(book, `${path} couldn't be loaded (${String(error)})`)));
     }
     return mesh;
   });
@@ -430,7 +431,7 @@ export function createLibrary(
   block(railW, 0.04, 0.05, steel, root, railStart + railW / 2, MEZZ.y + MEZZ.rail, mezzFront - 0.03);
   noShadow(block(0.012, MEZZ.rail, MEZZ.depth, glass, root, mezzRight - 0.03, MEZZ.y + MEZZ.rail / 2, BACK_Z + MEZZ.depth / 2));
 
-  const door = at(DOOR.x, -halfD + 0.02, 0);
+  const door = at(ENTRY_X, halfD - 0.02, Math.PI);
   noShadow(block(DOOR.w, DOOR.h, 0.01, standard("#1d2a2e", { roughness: 0.1, metalness: 0.4 }), door, 0, DOOR.h / 2, 0));
   for (const [w, h, x, y] of [
     [DOOR.w + 0.1, 0.05, 0, DOOR.h],
@@ -439,7 +440,7 @@ export function createLibrary(
     [0.03, DOOR.h, 0, DOOR.h / 2],
     [0.03, 0.5, DOOR.w * 0.38, 1.05],
   ]) {
-    block(w, h, 0.04, steel, door, x, y, 0.01);
+    noShadow(block(w, h, 0.04, steel, door, x, y, 0.01));
   }
 
   const steps = Math.round(MEZZ.y / STAIR.rise);
@@ -487,11 +488,7 @@ export function createLibrary(
   const tableStone = standard(TABLE.color, { roughness: 0.4 });
   disc(TABLE.lower, 0.06, tableStone, root, TABLE.x, 0.13, TABLE.z);
   disc(0.2, TABLE.h, tableStone, root, TABLE.x, TABLE.h / 2, TABLE.z);
-  disc(TABLE.top, 0.07, tableStone, root, TABLE.x, TABLE.h, TABLE.z);
-  ["#2c5560", "#e8dcc4", "#7d2e2a"].forEach((color, k) => {
-    const tome = block(0.24 - k * 0.02, 0.035, 0.17 - k * 0.01, standard(color, { roughness: 0.8 }), root, TABLE.x + 0.12, TABLE.h + 0.053 + k * 0.035, TABLE.z - 0.05);
-    tome.rotation.y = 0.3 + k * 0.25;
-  });
+  disc(TABLE.top, TABLE.slab, tableStone, root, TABLE.x, TABLE.h, TABLE.z);
 
   const potted = (g: Group, x: number, z: number, scale: number, yaw: number) => {
     g.position.set(x, 0, z);
@@ -500,7 +497,7 @@ export function createLibrary(
     root.add(g);
   };
   potted(fig(disposables), faceX - 0.35, BACK_Z + CASE_LENGTH + 0.45, 1.5, 0.4);
-  potted(plant(disposables), stairX + STAIR.width / 2 + 0.75, stairFoot + 0.35, 1.3, 1.1);
+  potted(plant(disposables), -halfW + 0.45, stairFoot + 0.95, 1.3, 1.1);
   potted(fig(disposables), -halfW + 0.45, halfD - 0.6, 1.3, 2.2);
   potted(plant(disposables), -halfW + 0.4, BACK_Z + 0.4, 1.2, 0.3);
 
@@ -525,7 +522,8 @@ export function createLibrary(
   const pose = (i: number, p: number, target: Object3D) => {
     const s = layout.slots[i];
     const out = new Vector3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
-    target.position.set(s.x, s.y + RAISE * p, s.z).addScaledVector(out, PULL * p);
+    const lift = s.row < 0 ? RAISE + s.h / 2 : RAISE;
+    target.position.set(s.x, s.y + lift * p, s.z).addScaledVector(out, PULL * p);
     target.rotation.set(-s.tilt * (1 - p), s.yaw, 0, "YXZ");
   };
   const dropLabel = () => {
@@ -536,10 +534,12 @@ export function createLibrary(
     label.material.dispose();
     label = null;
   };
+  const lit = closeUp((path) => loadCover(path, true));
   const browse = (index: number | null) => {
     if (index === cursor) return;
     dropLabel();
     cursor = index;
+    lit.show(index === null ? null : (books[index].material as MeshStandardMaterial[])[COVER_FACE], index === null ? null : layout.stock[index].cover, DETAIL_PX, DETAIL_PX * 1.5);
     if (index === null) return;
     const book = layout.stock[index];
     const s = layout.slots[index];
@@ -551,8 +551,9 @@ export function createLibrary(
 
   return {
     root,
+    settled: () => Promise.allSettled(loading),
     eye: EYE.clone(),
-    look: EYE.clone().addScaledVector(LOOK_AT.clone().sub(EYE).normalize(), 0.01),
+    look: new Vector3().copy(startLook(EYE, 0.002)),
     walk,
     far: ROOM_D * 4,
     pick(raycaster: Raycaster): { book: LibraryBook; index: number } | null {
@@ -588,6 +589,7 @@ export function createLibrary(
     },
     dispose(): void {
       dropLabel();
+      lit.dispose();
       for (const d of disposables) d.dispose();
     },
   };

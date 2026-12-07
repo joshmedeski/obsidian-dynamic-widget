@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { type Run, parseNote } from "../src/note-markdown.ts";
 import {
   BIN_BASE,
   BIN_DEPTH,
@@ -29,6 +30,7 @@ import {
   shelfOrder,
   toWorld,
   wallLayout,
+  albumHeader,
 } from "../src/record-room.ts";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -64,7 +66,7 @@ for (const cabinet of CABINETS) {
 }
 assert.ok(SHELF_LEAN > 0.1 && SHELF_LEAN < 0.25, "about a 10° lean");
 assert.ok(SHELF_TOPS[0] - SHELF_TOPS[1] > SLEEVE * Math.cos(SHELF_LEAN) + SHELF_THICKNESS, "the top shelf clears the records below");
-for (const set of [CABINETS, CABINETS.filter((c) => c.name !== "front"), CABINETS.filter((c) => c.name === "front")]) {
+for (const set of [CABINETS, CABINETS.filter((c) => c.yaw !== 0), CABINETS.filter((c) => c.yaw === 0)]) {
   const built = shelves(set);
   assert.equal(built.length, new Set(set.map((c) => c.yaw)).size, "one shelf per wall with cabinets");
   for (const shelf of built) {
@@ -90,7 +92,7 @@ for (const yaw of new Set(CABINETS.map((c) => c.yaw))) {
     for (let k = 1; k < along.length; k++) assert.ok(near(along[k] - along[k - 1], BIN_PITCH), `${kind} columns evenly spaced across the whole wall`);
   }
 }
-assert.equal(runs(CABINETS.filter((c) => c.yaw !== 0), CABINET_LENGTH * 0.8).length, 4, "cabinets with a gap between them stay separate");
+assert.equal(runs(CABINETS.filter((c) => c.yaw === 0), CABINET_LENGTH * 0.8).length, 2, "cabinets with a gap between them stay separate");
 
 const day = 86_400_000;
 const now = 1000 * day;
@@ -124,19 +126,19 @@ for (const count of [0, 1, 4, 5, 7, 11, 24, 25, 26, 100, 300, 1000]) {
   if (sizes.length) assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `${count}: bins split evenly`);
 }
 const l300 = wallLayout(300);
-assert.deepEqual(l300.cabinets.map((c) => c.name), CABINETS.map((c) => c.name), "300 records use all five cabinets");
-assert.equal(l300.slots.filter((s) => s.bin === 0).length, 12, "12 records per bin");
-assert.deepEqual(wallLayout(5).cabinets.map((c) => c.name), ["front"], "a small collection starts with the cabinet facing you");
-assert.deepEqual(wallLayout(15).cabinets.map((c) => c.name), ["left front", "front", "right front"], "then grows symmetrically");
+assert.deepEqual(l300.cabinets.map((c) => c.name), CABINETS.map((c) => c.name), "300 records use all four cabinets");
+assert.equal(l300.slots.filter((s) => s.bin === 0).length, 15, "15 records per bin");
+assert.deepEqual(wallLayout(5).cabinets.map((c) => c.name), ["front left"], "a small collection starts on the wall facing you");
+assert.deepEqual(wallLayout(10).cabinets.map((c) => c.name), ["front left", "front right"], "then fills that wall");
 
 const fronts = l300.slots.filter((s) => s.kind === "bin" && s.depth === 0);
 const cabinetOf = (s: Slot) => Math.floor(s.bin / BINS_PER_CABINET);
-const leftBack = fronts.filter((s) => cabinetOf(s) === 0);
-const rightBack = fronts.filter((s) => cabinetOf(s) === 4);
-assert.ok(leftBack[0].z > leftBack[4].z && leftBack.every((s) => s.x < 0), "A starts at the back left, running toward the front");
-assert.ok(rightBack[0].z < rightBack[4].z && rightBack.every((s) => s.x > 0), "and the alphabet ends at the back right");
-const front = fronts.filter((s) => cabinetOf(s) === 2);
-assert.ok(front[0].x < front[4].x && front.every((s) => s.z < FRONT_EDGE), "the front cabinet reads left to right");
+const leftSide = fronts.filter((s) => cabinetOf(s) === 0);
+const rightSide = fronts.filter((s) => cabinetOf(s) === 3);
+assert.ok(leftSide[0].z > leftSide[4].z && leftSide.every((s) => s.x < 0), "A starts at the back left, running toward the front");
+assert.ok(rightSide[0].z < rightSide[4].z && rightSide.every((s) => s.x > 0), "and the alphabet ends at the back right");
+const front = fronts.filter((s) => cabinetOf(s) === 1 || cabinetOf(s) === 2);
+assert.ok(front.every((s, i) => !i || s.x > front[i - 1].x) && front.every((s) => s.z < FRONT_EDGE), "the front wall reads left to right");
 
 const full = [...wallLayout(1000).slots, ...CABINETS.flatMap(displaySlots)];
 for (const s of full) {
@@ -149,7 +151,8 @@ for (const c of CABINETS) {
   for (const p of ends) assert.ok(Math.abs(p.x) <= ROOM_WIDTH / 2 + 1e-9 && p.z >= WALL_Z - 1e-9 && p.z <= WALL_Z + ROOM_DEPTH, `${c.name} inside the room`);
   if (c.yaw !== 0) assert.ok(Math.min(...ends.map((p) => p.z)) >= FRONT_EDGE - 1e-9, `${c.name} clear of the front cabinet`);
 }
-assert.ok(ROOM_WIDTH - (CABINET_LENGTH + 2 * BIN_DEPTH) < 0.5, "the room is only a little wider than the cabinets");
+assert.ok(ROOM_WIDTH - (2 * CABINET_LENGTH + 2 * BIN_DEPTH) < 0.5, "the room is only a little wider than the cabinets");
+assert.ok(ROOM_WIDTH > ROOM_DEPTH, "the wall you face is the long one");
 const binTop = Math.max(...full.filter((s) => s.kind === "bin").flatMap(corners).map((p) => p.y));
 assert.ok(binTop < 1.05, "bins at sitting height");
 assert.ok(BIN_BASE < 0.7);
@@ -199,5 +202,43 @@ assert.deepEqual(
   ],
   "one divider before the first record of each letter and section",
 );
+
+const header = albumHeader({ title: "Mud - Remi Wolf", artist: "Remi Wolf", released: Date.parse("2026-10-09") }, "en-US");
+assert.deepEqual(header, { title: "Mud", meta: "Remi Wolf · October 9, 2026" }, "header drops the artist suffix and spells out the date");
+
+const note = parseNote(`> [!abstract]
+> This is [[Remi Wolf]]'s third album, ==the saddest== one.
+
+## How it got made
+
+- **Started in 2024**, touring *[[Big Ideas - Remi Wolf|Big Ideas]]*.
+  - nested
+
+![[Mud Cover Art.jpg]]
+
+| # | Title |
+|---|---|
+| 1 | Bottle |
+
+Total length: **43:55**.
+Second line.`);
+assert.deepEqual(
+  note.map((b) => b.kind),
+  ["callout", "quote", "heading", "item", "item", "table", "paragraph"],
+  "blocks: callout, quote, heading, items, table, paragraph; embeds dropped",
+);
+assert.deepEqual(note[0], { kind: "callout", runs: [{ text: "Abstract" }] });
+assert.deepEqual(
+  (note[1] as { runs: Run[] }).runs,
+  [{ text: "This is " }, { link: true, text: "Remi Wolf" }, { text: "'s third album, " }, { mark: true, text: "the saddest" }, { text: " one." }],
+);
+assert.deepEqual(
+  (note[3] as { runs: Run[] }).runs,
+  [{ bold: true, text: "Started in 2024" }, { text: ", touring " }, { italic: true, link: true, text: "Big Ideas" }, { text: "." }],
+  "nested bold/italic/link styles merge, aliases win",
+);
+assert.equal((note[4] as { depth: number }).depth, 1, "indented items nest");
+assert.equal((note[5] as { rows: Run[][][] }).rows.length, 2, "table separator row is skipped");
+assert.equal((note[6] as { runs: Run[] }).runs.map((r) => r.text).join(""), "Total length: 43:55. Second line.", "soft-wrapped lines join");
 
 console.log("record room ok");

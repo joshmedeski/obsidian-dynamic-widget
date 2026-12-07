@@ -1,7 +1,7 @@
 import { Color, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRButton } from "three/examples/jsm/webxr/VRButton.js";
-import { walker } from "./record-room-scene";
+import { walker, startYaw } from "./record-room-scene";
 import { BACKGROUND, type VideoStoreData, createVideoStore } from "./video-store-scene";
 import { connect } from "./web-shell";
 
@@ -29,8 +29,8 @@ async function main(): Promise<void> {
   document.body.appendChild(renderer.domElement);
   document.body.appendChild(VRButton.createButton(renderer));
 
-  const store = createVideoStore(data, async (path) => {
-    const response = await fetch(`${base}/cover?path=${encodeURIComponent(path)}`, { headers: auth });
+  const store = createVideoStore(data, async (path, full) => {
+    const response = await fetch(`${base}/cover?path=${encodeURIComponent(path)}${full ? "&full=1" : ""}`, { headers: auth });
     if (!response.ok) throw new Error(`Cover ${response.status}`);
     return response.arrayBuffer();
   });
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     const cam = xrCamera();
     cam.getWorldPosition(head);
     const forward = new Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion())).setY(0).normalize();
-    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z));
+    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z) - startYaw(store.eye, store.look));
     const spot = new Vector3(store.eye.x, 0, store.eye.z).applyQuaternion(root.quaternion);
     root.position.set(head.x - spot.x, 0, head.z - spot.z);
   };

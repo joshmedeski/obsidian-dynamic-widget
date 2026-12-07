@@ -68,10 +68,10 @@ export class LibraryView extends ItemView {
     container.appendChild(renderer.domElement);
 
     const vault = this.app.vault;
-    const store = createLibrary(collectLibraryData(this.app), async (path) => {
+    const store = createLibrary(collectLibraryData(this.app), async (path, full) => {
       const file = vault.getFileByPath(path);
       if (!file) throw new Error(`No cover at ${path}`);
-      return this.covers.get(file);
+      return full ? vault.readBinary(file) : this.covers.get(file);
     });
     const scene = new Scene();
     scene.background = new Color(BACKGROUND);

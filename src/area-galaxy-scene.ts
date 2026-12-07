@@ -9,12 +9,14 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
+  PerspectiveCamera,
   PlaneGeometry,
   Points,
   SRGBColorSpace,
   ShaderMaterial,
   Sprite,
   SpriteMaterial,
+  Vector3,
   type WebGLRenderer,
 } from "three";
 import {
@@ -270,6 +272,45 @@ export function readableOnSky(css: string): string {
   const c = new Color(css);
   [c.r, c.g, c.b] = liftLightness([c.r, c.g, c.b], LABEL_LIGHTNESS);
   return c.getStyle();
+}
+
+export const HOME_ELEVATION = (42 * Math.PI) / 180;
+const FIT_RADIUS = 0.8;
+export const homeDirection = new Vector3(
+  Math.sin(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
+  Math.sin(HOME_ELEVATION),
+  Math.cos(ISO_AZIMUTH) * Math.cos(HOME_ELEVATION),
+);
+
+export function homePose(radius: number, fov: number, aspect: number, edge: number, topRoom: number | "centred"): { camera: Vector3; target: Vector3 } {
+  const rim = Array.from({ length: 64 }, (_, k) => {
+    const a = (k / 64) * Math.PI * 2;
+    return new Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(radius * FIT_RADIUS);
+  });
+  const towardCamera = new Vector3(homeDirection.x, 0, homeDirection.z).normalize();
+  const probe = new PerspectiveCamera(fov, aspect, 0.1, radius * 50);
+  const tanHalf = Math.tan((fov * Math.PI) / 360);
+  const target = new Vector3();
+  let distance = radius * 2;
+  const point = new Vector3();
+  for (let step = 0; step < 24; step++) {
+    probe.position.copy(target).addScaledVector(homeDirection, distance);
+    probe.lookAt(target);
+    probe.updateMatrixWorld();
+    let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of rim) {
+      point.copy(p).project(probe);
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+    }
+    const room = topRoom === "centred" ? 0 : topRoom;
+    const tooHigh = topRoom === "centred" ? (maxY + minY) / 2 : maxY - (1 - room - edge);
+    target.addScaledVector(towardCamera, (-tooHigh * distance * tanHalf) / Math.sin(HOME_ELEVATION));
+    distance *= Math.max((maxY - minY) / (2 - room - 2 * edge), (maxX - minX) / 2 / (1 - edge));
+  }
+  return { camera: target.clone().addScaledVector(homeDirection, distance), target };
 }
 
 export const ease = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;

@@ -1,9 +1,11 @@
 import type { Events, Plugin } from "obsidian";
 import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
 import { openNotePath } from "./area-galaxy-view";
+import { POSTER_PREFIX } from "./collections";
+import type { Collections } from "./collections-data";
 import type { CoverCache } from "./cover-cache";
+import { shotPath } from "./room-shots";
 import { collectRecordRoomData } from "./record-room-data";
-import { collectVideoStoreData } from "./video-store-data";
 import { collectLibraryData } from "./library-data";
 
 const REST_PLUGIN_ID = "obsidian-local-rest-api";
@@ -77,7 +79,7 @@ h2 { margin: 0; padding: 20px 24px; font-size: 28px; font-weight: 600; }
   .join("")}</main></body>
 </html>`;
 
-export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache): void {
+export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collections: Collections): void {
   const base = `/${plugin.manifest.id}/galaxy`;
   const records = `/${plugin.manifest.id}/records`;
   const videos = `/${plugin.manifest.id}/videos`;
@@ -97,7 +99,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache): void {
     if (!api) return;
     const home = `/${plugin.manifest.id}`;
     const views = [
-      { route: base, title: "Josh's Galaxy" },
+      { route: base, title: "Galaxy" },
       { route: records, title: "Record Room" },
       { route: videos, title: "Video Store" },
       { route: library, title: "Library" },
@@ -109,7 +111,9 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache): void {
       const script = `${file}.js`;
       rest.addPublicRoute(route).get((_req, res) => res.type("html").send(page(`${route}.js`, title, home)));
       rest.addPublicRoute(`${route}.jpg`).get(async (_req, res) => {
-        res.type("jpg").send(Buffer.from(await plugin.app.vault.adapter.readBinary(`${file}.jpg`)));
+        const shot = shotPath(plugin.manifest.dir ?? "", route.split("/").pop() ?? "");
+        const adapter = plugin.app.vault.adapter;
+        res.type("jpg").send(Buffer.from(await adapter.readBinary((await adapter.exists(shot)) ? shot : `${file}.jpg`)));
       });
       rest.addPublicRoute(`${route}.js`).get(async (_req, res) => {
         res.type("application/javascript").send(await plugin.app.vault.adapter.read(script));
@@ -118,25 +122,38 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache): void {
         res.type("text/plain").send(String((await plugin.app.vault.adapter.stat(script))?.mtime ?? 0));
       });
     }
-    const withCovers = <T>(route: string, collect: () => T, covered: (data: T) => (string | null)[]) => {
+    const withCovers = <T>(route: string, collect: () => T | Promise<T>, covered: (data: T) => (string | null)[]) => {
       const rest = api as RestApi;
       let coverPaths = new Set<string>();
-      const data = () => {
-        const result = collect();
+      const data = async () => {
+        const result = await collect();
         coverPaths = new Set(covered(result).filter((c): c is string => !!c));
         return result;
       };
-      rest.addRoute(`${route}/data`).get((_req, res) => res.json(data()));
+      rest.addRoute(`${route}/data`).get(async (_req, res) => res.json(await data()));
       rest.addRoute(`${route}/cover`).get(async (req, res) => {
         const path = req.query.path ?? "";
-        if (!coverPaths.has(path)) data();
+        if (!coverPaths.has(path)) await data();
+        if (path.startsWith(POSTER_PREFIX) && coverPaths.has(path)) {
+          return res.type("jpg").send(Buffer.from(await collections.poster(path, !!req.query.full)));
+        }
         const file = coverPaths.has(path) ? plugin.app.vault.getFileByPath(path) : null;
         if (!file) return res.status(404).send("Not a cover");
+        if (req.query.full) return res.type(file.extension).send(Buffer.from(await plugin.app.vault.readBinary(file)));
         res.type("jpg").send(Buffer.from(await covers.get(file)));
       });
     };
     withCovers(records, () => collectRecordRoomData(plugin.app), (d) => d.albums.map((a) => a.cover));
-    withCovers(videos, () => collectVideoStoreData(plugin.app), (d) => d.videos.map((v) => v.cover));
+    api.addRoute(`${records}/note`).get(async (req, res) => {
+      const path = req.query.path ?? "";
+      const known = collectRecordRoomData(plugin.app).albums.some((a) => a.id === path);
+      const file = known ? plugin.app.vault.getFileByPath(path) : null;
+      if (!file) return res.status(404).send("Not a record");
+      const text = await plugin.app.vault.cachedRead(file);
+      const end = plugin.app.metadataCache.getFileCache(file)?.frontmatterPosition?.end.offset ?? 0;
+      res.type("text/plain").send(text.slice(end).trim());
+    });
+    withCovers(videos, () => collections.videoStoreData(), (d) => d.videos.map((v) => v.cover));
     withCovers(library, () => collectLibraryData(plugin.app), (d) => d.books.map((b) => b.cover));
     api.addRoute(`${base}/active`).get((_req, res) =>
       res.json({ path: active, note: active ? galaxyNote(plugin.app, active) : null }),
