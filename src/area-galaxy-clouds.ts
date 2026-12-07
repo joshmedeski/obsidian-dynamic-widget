@@ -222,7 +222,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   vUv = (aCorner * 0.5 + 0.5) * 0.5 + vec2(mod(aTile, 2.0), floor(aTile / 2.0)) * 0.5;
   vColor = aColor;
-  vAlpha = uOpacity * uIntro * smoothstep(0.0, ${CLOUD_NEAR_FADE.toFixed(3)}, -mv.z / worldSize) * (1.0 - 0.8 * uSpot);
+  vAlpha = uOpacity * uIntro * smoothstep(0.0, ${CLOUD_NEAR_FADE.toFixed(3)}, -mv.z / worldSize) * (1.0 - 0.8 * max(uSpot, uCollide));
 }
 `,
       fragmentShader: /* glsl */ `

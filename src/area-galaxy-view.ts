@@ -38,7 +38,7 @@ interface Flight {
 export class AreaGalaxyView extends ItemView {
   private teardown: () => void = () => {};
   private resize: () => void = () => {};
-  private nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {} };
+  private nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {}, collisions: () => {} };
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -56,6 +56,7 @@ export class AreaGalaxyView extends ItemView {
     bind([], "]", "forward");
     bind([], "h", "home");
     bind([], " ", "pause");
+    bind([], "c", "collisions");
     bind(["Shift"], "?", "help");
     this.scope = scope;
   }
@@ -143,6 +144,16 @@ export class AreaGalaxyView extends ItemView {
       });
       return { el, cluster };
     });
+    const collisionLabels = galaxyScene.collisions.map((collision) => {
+      const { title, detail } = galaxyScene.collisionLabel(collision);
+      const el = labelLayer.createDiv({ cls: "area-galaxy-label area-galaxy-collision is-hidden" });
+      el.createDiv({ text: title });
+      el.createDiv({ cls: "area-galaxy-collision-detail", text: detail });
+      el.addEventListener("click", () =>
+        visit(galaxyScene.pair === collision ? { kind: "collisions" } : { kind: "collision", pair: title }),
+      );
+      return { el, collision };
+    });
     const bar = this.contentEl.createDiv({ cls: "area-galaxy-controls" });
     const button = (text: string, title: string, onClick: () => void) => {
       const b = bar.createEl("button", { cls: "area-galaxy-toggle", text, attr: { "aria-label": title, title } });
@@ -153,6 +164,7 @@ export class AreaGalaxyView extends ItemView {
     button("⌂", "Home (H)", () => this.nav.home());
     const forwardButton = button("›", "Forward (])", () => this.nav.forward());
     const pauseButton = button("❚❚", "Pause (Space)", () => this.nav.pause());
+    const collisionsButton = button("✦", "Collisions (C)", () => this.nav.collisions());
     let following = false;
     const followButton = button("◎", "Follow the open note", () => {
       following = !following;
@@ -325,7 +337,25 @@ export class AreaGalaxyView extends ItemView {
       const dir = camera.position.clone().sub(controls.target).normalize();
       startFlight(new Vector3(), dir.multiplyScalar(galaxy.core * INSIDE_CORES));
     };
+    const showCollisions = (pair: string | null) => {
+      focus(null);
+      const collision = galaxyScene.collisions.find((c) => galaxyScene.collisionLabel(c).title === pair) ?? null;
+      galaxyScene.setCollisions(true, collision);
+      for (const { el, collision: c } of collisionLabels) el.toggleClass("is-focused", c === collision);
+      if (!collision) return startFlight(home.target.clone(), home.camera.clone());
+      const from = galaxyScene.at(collision.from);
+      const to = galaxyScene.at(collision.to);
+      const target = new Vector3((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+      const chord = Math.hypot(from.x - to.x, from.z - to.z);
+      const dir = camera.position.clone().sub(controls.target).normalize();
+      startFlight(target, target.clone().add(dir.multiplyScalar(Math.max(chord * 1.3, galaxy.radius * 0.4))));
+    };
     const show = (stop: Stop) => {
+      const colliding = stop.kind === "collisions" || stop.kind === "collision";
+      collisionsButton.toggleClass("is-active", colliding);
+      if (stop.kind === "collisions") return showCollisions(null);
+      if (stop.kind === "collision") return showCollisions(stop.pair);
+      if (galaxyScene.collisionMode) galaxyScene.setCollisions(false);
       if (stop.kind === "home") return goHome();
       if (stop.kind === "inside") return stepInside();
       const cluster = galaxyScene.clusterByName.get(stop.area);
@@ -392,6 +422,7 @@ export class AreaGalaxyView extends ItemView {
         refreshNav();
       },
       home: () => visit(HOME),
+      collisions: () => visit(galaxyScene.collisionMode ? HOME : { kind: "collisions" }),
       pause: () => {
         paused = !paused;
         pauseButton.setText(paused ? "▶" : "❚❚");
@@ -437,6 +468,13 @@ export class AreaGalaxyView extends ItemView {
           el,
           () => galaxyScene.labelAnchor(cluster),
           () => galaxyScene.labelShown(cluster),
+        ),
+      ),
+      ...collisionLabels.map(({ el, collision }) =>
+        entry(
+          el,
+          () => galaxyScene.collisionAnchor(collision),
+          () => galaxyScene.collisionShown(collision),
         ),
       ),
     ];
@@ -515,7 +553,7 @@ export class AreaGalaxyView extends ItemView {
       renderer.dispose();
       this.teardown = () => {};
       this.resize = () => {};
-      this.nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {} };
+      this.nav = { back: () => {}, forward: () => {}, home: () => {}, pause: () => {}, help: () => {}, collisions: () => {} };
     };
   }
 }

@@ -39,6 +39,7 @@ const MAX_RADIUS_M = 30;
 const SKY_M = 60;
 const LABEL_ANGLE = 0.018;
 const LABEL_ANGLE_TOP = 0.024;
+const COLLISION_LABEL_COLOR = "#ff9bd5";
 const LABEL_FADE_NEAR = -0.2;
 const LABEL_FADE_FAR = 1;
 const LABEL_FAR_OPACITY = 0.6;
@@ -199,7 +200,26 @@ async function main(): Promise<void> {
     const offset = new Vector3(at.x, at.y, at.z).applyQuaternion(root.quaternion).multiplyScalar(scale);
     flyToPose({ position: home.position.clone().sub(offset), quaternion: root.quaternion.clone(), scale });
   };
+  const showCollisions = (pair: string | null) => {
+    leaveInside();
+    pivot.copy(home.position);
+    galaxyScene.focus(null);
+    const collision = galaxyScene.collisions.find((c) => galaxyScene.collisionLabel(c).title === pair) ?? null;
+    galaxyScene.setCollisions(true, collision);
+    if (!collision) return flyToPose({ position: home.position.clone(), quaternion: home.quaternion.clone(), scale: homeScale });
+    const from = galaxyScene.at(collision.from);
+    const to = galaxyScene.at(collision.to);
+    const chord = Math.hypot(from.x - to.x, from.z - to.z);
+    const scale = FOCUS_EXTENT_M / Math.max(chord * 0.6, galaxy.radius * 0.2);
+    const offset = new Vector3((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2)
+      .applyQuaternion(root.quaternion)
+      .multiplyScalar(scale);
+    flyToPose({ position: home.position.clone().sub(offset), quaternion: root.quaternion.clone(), scale });
+  };
   const show = (stop: Stop) => {
+    if (stop.kind === "collisions") return showCollisions(null);
+    if (stop.kind === "collision") return showCollisions(stop.pair);
+    if (galaxyScene.collisionMode) galaxyScene.setCollisions(false);
     if (stop.kind === "home") return goHome();
     if (stop.kind === "inside") return enterInside();
     const cluster = galaxyScene.clusterByName.get(stop.area);
@@ -222,11 +242,12 @@ async function main(): Promise<void> {
     show: () => boolean,
     angle: number,
     drop: number,
-    cluster: Cluster,
+    pick: () => void,
+    current: () => boolean,
   ) => {
     const lit = textPanel([{ text, color, weight: 700 }], color);
     lit.renderOrder = 11;
-    return { sprite: textPanel([{ text, color, weight }]), lit, anchor, show, angle, drop, cluster };
+    return { sprite: textPanel([{ text, color, weight }]), lit, anchor, show, angle, drop, pick, current };
   };
   const labelEntries = [
     ...galaxyScene.labelClusters.map((cluster) =>
@@ -238,9 +259,27 @@ async function main(): Promise<void> {
         () => galaxyScene.labelShown(cluster),
         cluster.depth === 0 ? LABEL_ANGLE_TOP : LABEL_ANGLE,
         0,
-        cluster,
+        () => {
+          const isolating = galaxyScene.focused === cluster && galaxyScene.isolated !== cluster;
+          visit({ kind: isolating ? "isolate" : "focus", area: cluster.name });
+        },
+        () => galaxyScene.focused === cluster,
       ),
     ),
+    ...galaxyScene.collisions.map((collision) => {
+      const { title, detail } = galaxyScene.collisionLabel(collision);
+      return labelEntry(
+        `${title} · ${detail}`,
+        COLLISION_LABEL_COLOR,
+        600,
+        () => galaxyScene.collisionAnchor(collision),
+        () => galaxyScene.collisionShown(collision),
+        LABEL_ANGLE_TOP,
+        0,
+        () => visit(galaxyScene.pair === collision ? { kind: "collisions" } : { kind: "collision", pair: title }),
+        () => galaxyScene.pair === collision,
+      );
+    }),
   ];
   type LabelEntry = (typeof labelEntries)[number];
   for (const e of labelEntries) scene.add(e.sprite, e.lit);
@@ -310,6 +349,7 @@ async function main(): Promise<void> {
     [dockForward],
     [dockPause, dockPlay],
     [dockFollow, dockFollowing],
+    [dockButton("✦ Collisions", () => visit(galaxyScene.collisionMode ? HOME : { kind: "collisions" }))],
     [
       dockButton("? Help", () => {
         helpCard.visible = !helpCard.visible;
@@ -453,7 +493,7 @@ async function main(): Promise<void> {
     const entry = labelEntries.find((e) => e.sprite === hit || e.lit === hit);
     return entry ? { kind: "label", entry } : null;
   };
-  const isCurrent = (e: LabelEntry) => galaxyScene.focused === e.cluster;
+  const isCurrent = (e: LabelEntry) => e.current();
   const pressedTargets = () => hands.flatMap((h) => (h.pinching && !h.gestured && h.target ? [h.target] : []));
   const tap = (origin: Vector3, direction: Vector3) => {
     const target = targetAt(origin, direction);
@@ -462,12 +502,7 @@ async function main(): Promise<void> {
       return;
     }
     if (target?.kind === "dock") return target.button.action();
-    if (target?.kind === "label") {
-      const { cluster } = target.entry;
-      const isolating = galaxyScene.focused === cluster && galaxyScene.isolated !== cluster;
-      visit({ kind: isolating ? "isolate" : "focus", area: cluster.name });
-      return;
-    }
+    if (target?.kind === "label") return target.entry.pick();
     const i = pickStar(origin, direction);
     if (i !== null && galaxy.stars[i].kind === "north") return visit({ kind: "inside" });
     if (i !== null && i === selected) openNote(galaxyScene.pathOf(i));

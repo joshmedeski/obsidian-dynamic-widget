@@ -208,10 +208,11 @@ flat:
   click a year. A day in a month that didn't exist at load (`starFor`) joins
   its year.
 - **Multi-area notes** sit in their first live area's strand. For every other
-  area (ancestors skipped) the layout adds a `Bridge`: an arc around the disc
-  at the note's distance, ending in that area's lane (`Bridge.area`). Bridges
-  are drawn (`BRIDGE_OPACITY`) only while an area is focused, and only those
-  touching its subtree, so the overview stays clean.
+  area on a different branch (same-root areas skipped) the layout adds a
+  `Bridge`: an arc around the disc at the note's distance, ending in that
+  area's lane (`Bridge.area`). Bridges are drawn (`BRIDGE_OPACITY`) only while
+  an area is focused, and only those touching its subtree, or while one
+  collision is focused, and only that pair's, so the overview stays clean.
 - Archived areas (`Archives/*.md` with `type: area`) are dim, grey and still.
   An archived child of a live area keeps its strand; archived roots and their
   notes drift in the outer halo (`HALO_GAP`, never labelled). A note sits with
@@ -353,6 +354,26 @@ the North Star has no label: clicking the star itself steps inside (⌘-click
 or middle-click opens the note). Pause stops the
 swirl, twinkle keeps running. The focused label (and
 any hovered label on desktop) is a solid pill in its area colour.
+
+**Collisions** (✦ or C in the button bar, ✦ Collisions in the dock) shows
+overlaps: a note whose `areas:` name live areas under two or more different
+roots. An overlap is never an area; it's derived from the tags. The layout
+groups them by root pair (`Galaxy.collisions`, busiest first, every pair of a
+three-branch note) and gives each pair an arc from one root cluster to the
+other, lifted over the disc by `COLLISION_LIFT` × its chord so arcs between
+opposite arms clear the core (`collisionPoint`, tested). The mode is a nav
+stop (`collisions`, and `collision` with a `pair` name for one pair). In the
+scene, `uCollide` eases every other star and the clouds down to `COLLIDE_DIM`
+while the overlap stars (`aCollide`: 1 for `type: project`, 0.5 otherwise;
+`project` comes from the data module) grow and tint toward
+`COLLISION_COLOR`. Each pair gets a flowing particle stream along its arc
+(`STREAM_PER_NOTE` particles per note, brighter with a higher project share)
+and a pink knot glow at its apex. Only pairs with at least `PROMINENT` of the
+busiest pair's notes get a line and a label ("Tech × Medeski Solutions",
+notes · projects), so the overview reads as a few bright bridges; the rest
+are faint dust. Clicking a label focuses that pair: only its stars, stream
+and per-note bridges stay lit, the swirl stops and the camera flies over the
+chord. Clicking it again goes back to all collisions.
 
 **Follow** (off by default; ◎ in the button bar, ○ Follow in the dock) tracks
 the note open in Obsidian: `spotlight` in the scene

@@ -21,12 +21,15 @@ import {
 } from "three";
 import {
   type Cluster,
+  type Collision,
   type Galaxy,
   type GalaxyArea,
   type GalaxyNote,
   type Star,
   type Vec3,
   clusterLabel,
+  collisionName,
+  collisionPoint,
   SWIRL_SPEED,
   hashSeed,
   layoutGalaxy,
@@ -96,6 +99,21 @@ const SPOT_DIM = 0.2;
 const SPOT_GROW = 2.5;
 const SPOT_EASE = 0.08;
 const SPARE_STARS = 500;
+const COLLISION_COLOR = "#ff7ac8";
+const COLLISION_RGB = "255, 122, 200";
+const COLLIDE_DIM = 0.15;
+const COLLIDE_GROW = 1.6;
+const COLLIDE_TINT = 0.7;
+const COLLIDE_EASE = 0.06;
+const STREAM_PER_NOTE = 2;
+const STREAM_MIN = 3;
+const STREAM_MAX = 200;
+const STREAM_SIZE = 1.2;
+const STREAM_FLOW = 0.04;
+const ARC_SEGMENTS = 48;
+const ARC_OPACITY = 0.22;
+const KNOT_SPAN = 0.05;
+const PROMINENT = 0.3;
 const KIND_CODE = { note: 0, day: 0, brain: 1, north: 2 } as const;
 
 const f = (n: number) => n.toFixed(5);
@@ -104,6 +122,7 @@ const PLACE_GLSL = /* glsl */ `
 uniform float uSwirl;
 uniform float uIntro;
 uniform float uSpot;
+uniform float uCollide;
 attribute vec3 aCenter;
 vec3 place(vec3 p) {
   vec3 o = p - aCenter;
@@ -126,6 +145,7 @@ attribute float aHidden;
 attribute float aHalo;
 attribute float aArea;
 attribute float aSpot;
+attribute float aCollide;
 attribute float aRank;
 attribute float aRecent;
 attribute float aSize;
@@ -154,14 +174,17 @@ void main() {
   float sprite = aKind > 1.5 ? ${f(NORTH_SPRITE_SCALE)} : 1.0;
   float room = aArea > 0.5 ? ${f(AREA_ROOM)} : 1.0 + ${f(HALO_ROOM)} * aHalo;
   float spot = uSpot * aSpot;
-  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * (1.0 + ${f(SPOT_GROW)} * spot) * (1.0 + ${f(RECENT_GROW)} * aRecent) * reveal * uScale / -mv.z);
-  vColor = aColor;
+  float collide = uCollide * aCollide;
+  float lit = uCollide * step(0.01, aCollide);
+  gl_PointSize = max(${f(MIN_POINT_PX)}, aSize * ${f(WORLD_PER_SIZE)} * sprite * room * (1.0 + ${f(SPOT_GROW)} * spot) * (1.0 + ${f(COLLIDE_GROW)} * collide) * (1.0 + ${f(RECENT_GROW)} * aRecent) * reveal * uScale / -mv.z);
+  vColor = mix(aColor, vec3(${new Color(COLLISION_COLOR).toArray().map(f).join(", ")}), lit * ${f(COLLIDE_TINT)});
   vHalo = aHalo;
   vArea = aArea;
   vPhase = aPhase;
   vKind = aKind;
   vBright = aKind > 1.5 ? 1.0 : aDim > 0.5 ? ${f(ARCHIVE_BRIGHTNESS)} : (0.75 + 0.25 * sin(uTime * 1.7 + aPhase)) * (${f(1 - BRIGHTNESS_JITTER)} + ${f(2 * BRIGHTNESS_JITTER)} * fract(aPhase * 7.31));
   vBright = mix(vBright, 1.35 + 0.35 * sin(uTime * 4.0 + aPhase), aRecent * (1.0 - aDim));
+  vBright = mix(vBright * (1.0 - ${f(1 - COLLIDE_DIM)} * uCollide), 0.6 + 0.6 * aCollide, lit);
   vBright = mix(vBright * (1.0 - ${f(1 - SPOT_DIM)} * uSpot), 1.0, spot) * reveal;
 }
 `;
@@ -248,6 +271,39 @@ void main() {
   float d = length(gl_PointCoord - 0.5);
   if (d > 0.5) discard;
   gl_FragColor = vec4(vColor, vAlpha * smoothstep(0.5, 0.0, d));
+}
+`;
+
+const STREAM_VERTEX = /* glsl */ `
+${PLACE_GLSL}
+uniform float uTime;
+uniform float uScale;
+attribute vec3 aVia;
+attribute vec3 aTo;
+attribute float aT;
+attribute float aDir;
+attribute float aSize;
+attribute float aBright;
+attribute float aShow;
+varying float vAlpha;
+void main() {
+  float t = fract(aT + aDir * uTime * ${f(STREAM_FLOW)});
+  float u = 1.0 - t;
+  vec3 p = u * u * position + 2.0 * u * t * aVia + t * t * aTo;
+  vec4 mv = modelViewMatrix * vec4(place(p), 1.0);
+  gl_Position = projectionMatrix * mv;
+  vAlpha = uCollide * aShow * aBright * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t);
+  gl_PointSize = vAlpha <= 0.0 ? 0.0 : max(2.0, aSize * ${f(WORLD_PER_SIZE)} * uScale / -mv.z);
+}
+`;
+
+const STREAM_FRAGMENT = /* glsl */ `
+varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.0, d);
+  if (a * vAlpha < 0.01) discard;
+  gl_FragColor = vec4(mix(vec3(${new Color(COLLISION_COLOR).toArray().map(f).join(", ")}), vec3(1.0), smoothstep(0.2, 0.0, d) * 0.6), a * vAlpha);
 }
 `;
 
@@ -355,6 +411,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     uScale: { value: 1 },
     uShowArchived: { value: 1 },
     uSpot: { value: 0 },
+    uCollide: { value: 0 },
   };
   let showArchived = true;
   let isolated: Cluster | null = null;
@@ -388,6 +445,7 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     if (c.parent !== null && !c.archived) childCount.set(c.parent, (childCount.get(c.parent) ?? 0) + 1);
   }
   const spots = new Float32Array(n);
+  const collides = new Float32Array(n);
   const ranks = new Float32Array(n);
   const recents = new Float32Array(n);
   const loadedAt = Date.now();
@@ -460,6 +518,8 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
   starGeometry.setAttribute("aArea", new BufferAttribute(areaRings, 1));
   const spotAttribute = new BufferAttribute(spots, 1);
   starGeometry.setAttribute("aSpot", spotAttribute);
+  const collideAttribute = new BufferAttribute(collides, 1);
+  starGeometry.setAttribute("aCollide", collideAttribute);
   starGeometry.setAttribute("aRank", new BufferAttribute(ranks, 1));
   starGeometry.setAttribute("aRecent", new BufferAttribute(recents, 1));
   starGeometry.setDrawRange(0, galaxy.stars.length);
@@ -620,9 +680,89 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     -0.7,
   );
 
+  const busiest = Math.max(1, ...galaxy.collisions.map((c) => c.stars.length));
+  const prominent = (c: Collision) => c.stars.length >= busiest * PROMINENT;
+  const streams = (() => {
+    const counts = galaxy.collisions.map((c) => Math.min(STREAM_MAX, Math.max(STREAM_MIN, Math.round(c.stars.length * STREAM_PER_NOTE))));
+    const total = counts.reduce((a, b) => a + b, 0);
+    const from = new Float32Array(total * 3);
+    const via = new Float32Array(total * 3);
+    const to = new Float32Array(total * 3);
+    const center = new Float32Array(total * 3);
+    const t = new Float32Array(total);
+    const dir = new Float32Array(total);
+    const size = new Float32Array(total);
+    const bright = new Float32Array(total);
+    const owner = new Int32Array(total);
+    let k = 0;
+    galaxy.collisions.forEach((c, ci) => {
+      const rand = seededRandom(hashSeed(`stream:${collisionName(c)}`));
+      const weight = Math.sqrt(c.stars.length / busiest);
+      for (let j = 0; j < counts[ci]; j++, k++) {
+        from.set([c.from.x, c.from.y, c.from.z], k * 3);
+        via.set([c.via.x, c.via.y, c.via.z], k * 3);
+        to.set([c.to.x, c.to.y, c.to.z], k * 3);
+        t[k] = (j + rand()) / counts[ci];
+        dir[k] = j % 2 === 0 ? 1 : -1;
+        size[k] = STREAM_SIZE * (0.5 + weight) * (0.7 + 0.6 * rand());
+        bright[k] = 0.45 + 0.55 * (c.projects / c.stars.length);
+        owner[k] = ci;
+      }
+    });
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(from, 3));
+    geometry.setAttribute("aCenter", new BufferAttribute(center, 3));
+    geometry.setAttribute("aVia", new BufferAttribute(via, 3));
+    geometry.setAttribute("aTo", new BufferAttribute(to, 3));
+    geometry.setAttribute("aT", new BufferAttribute(t, 1));
+    geometry.setAttribute("aDir", new BufferAttribute(dir, 1));
+    geometry.setAttribute("aSize", new BufferAttribute(size, 1));
+    geometry.setAttribute("aBright", new BufferAttribute(bright, 1));
+    const show = new BufferAttribute(new Float32Array(total), 1);
+    geometry.setAttribute("aShow", show);
+    const mesh = new Points(
+      geometry,
+      new ShaderMaterial({
+        uniforms,
+        vertexShader: STREAM_VERTEX,
+        fragmentShader: STREAM_FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        blending: AdditiveBlending,
+      }),
+    );
+    mesh.frustumCulled = false;
+    const showOnly = (shown: Set<Collision>) => {
+      owner.forEach((ci, i) => {
+        show.array[i] = shown.has(galaxy.collisions[ci]) ? 1 : 0;
+      });
+      show.needsUpdate = true;
+    };
+    return { mesh, showOnly };
+  })();
+  const arcLines = new LineSegments(new BufferGeometry(), lineMaterial(COLLISION_COLOR, ARC_OPACITY));
+  arcLines.frustumCulled = false;
+  const arcPoints = (c: Collision) => Array.from({ length: ARC_SEGMENTS + 1 }, (_, k) => collisionPoint(c, k / ARC_SEGMENTS));
+  const knotMaterial = () =>
+    new SpriteMaterial(
+      glowMaterial([
+        [0, `rgba(${COLLISION_RGB}, 0.9)`],
+        [0.15, `rgba(${COLLISION_RGB}, 0.45)`],
+        [0.45, `rgba(${COLLISION_RGB}, 0.12)`],
+        [1, `rgba(${COLLISION_RGB}, 0)`],
+      ]),
+    );
+  const knots = galaxy.collisions.map((c) => {
+    const sprite = new Sprite(knotMaterial());
+    sprite.scale.setScalar(galaxy.radius * KNOT_SPAN * (0.4 + Math.sqrt(c.stars.length / busiest)));
+    sprite.visible = false;
+    return { sprite, apex: collisionPoint(c, 0.5), collision: c };
+  });
+
   const root = new Group();
   const clouds = createClouds(galaxy, colorOf, PLACE_GLSL, uniforms);
-  root.add(underglow, bulge, coreGlow, clouds.mesh, bridgeLines, points, constellation, linkLines, clouds.dust);
+  root.add(underglow, bulge, coreGlow, clouds.mesh, bridgeLines, arcLines, points, streams.mesh, constellation, linkLines, clouds.dust, ...knots.map((k) => k.sprite));
 
   const neighbours: number[][] = galaxy.stars.map(() => []);
   for (const [a, b] of data.links) {
@@ -708,16 +848,32 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
     isolate(null);
     return true;
   };
+  let collisionMode = false;
+  let pair: Collision | null = null;
   const refreshBridges = () => {
     bridgeLines.geometry.dispose();
     const shown = focused;
-    bridgeLines.geometry = lineGeometry(
-      shown === null
+    const inPair = new Set(pair?.stars ?? []);
+    const bridges = pair
+      ? galaxy.bridges.filter((b) => inPair.has(b.star) && pair?.roots.includes(clusterByName.get(b.area)?.root ?? ""))
+      : shown === null
         ? []
-        : galaxy.bridges
-            .filter((b) => inSubtree(galaxy.stars[b.star].area, shown) || inSubtree(b.area, shown))
-            .flatMap((b) => polyline(b.points)),
-    );
+        : galaxy.bridges.filter((b) => inSubtree(galaxy.stars[b.star].area, shown) || inSubtree(b.area, shown));
+    bridgeLines.geometry = lineGeometry(bridges.flatMap((b) => polyline(b.points)));
+  };
+  const shownCollisions = () => new Set(collisionMode ? (pair ? [pair] : galaxy.collisions) : []);
+  const setCollisions = (on: boolean, only: Collision | null = null) => {
+    collisionMode = on;
+    pair = on ? only : null;
+    const shown = shownCollisions();
+    collides.fill(0);
+    for (const c of shown) for (const i of c.stars) collides[i] = data.notes[i].project ? 1 : 0.5;
+    collideAttribute.needsUpdate = true;
+    streams.showOnly(shown);
+    arcLines.geometry.dispose();
+    arcLines.geometry = lineGeometry([...shown].filter((c) => pair || prominent(c)).flatMap((c) => polyline(arcPoints(c))));
+    for (const k of knots) k.sprite.visible = shown.has(k.collision);
+    refreshBridges();
   };
   const focus = (cluster: Cluster | null) => {
     if (isolated && !(cluster && inSubtree(cluster.name, isolated))) isolate(null);
@@ -829,25 +985,47 @@ export function createGalaxyScene(data: GalaxyData, renderer: WebGLRenderer) {
       const icon = areaByName.get(name)?.icon ?? data.labelIcons?.[name];
       return icon ? `${icon} ${clusterLabel(name)}` : clusterLabel(name);
     },
+    collisions: galaxy.collisions,
+    get collisionMode() {
+      return collisionMode;
+    },
+    get pair() {
+      return pair;
+    },
+    setCollisions,
+    collisionAnchor: (c: Collision): Vec3 => swirl(collisionPoint(c, 0.5), origin, swirlTime),
+    at: (p: Vec3): Vec3 => swirl(p, origin, swirlTime),
+    collisionShown: (c: Collision) => collisionMode && (pair === null ? prominent(c) : pair === c) && intro() >= 1,
+    collisionLabel: (c: Collision) => ({
+      title: collisionName(c),
+      detail: `${c.stars.length} ${c.stars.length === 1 ? "note" : "notes"} · ${c.projects} ${c.projects === 1 ? "project" : "projects"}`,
+    }),
     tick(swirling = true) {
       const now = performance.now();
-      if (swirling && focused === null && isolated === null) swirlTime += (now - lastTick) / 1000;
+      if (swirling && focused === null && isolated === null && pair === null) swirlTime += (now - lastTick) / 1000;
       lastTick = now;
       uniforms.uSwirl.value = swirlTime;
       uniforms.uTime.value = elapsed();
       uniforms.uIntro.value = intro();
       uniforms.uSpot.value += ((spotlit === null ? 0 : 1) - uniforms.uSpot.value) * SPOT_EASE;
+      uniforms.uCollide.value += ((collisionMode ? 1 : 0) - uniforms.uCollide.value) * COLLIDE_EASE;
+      for (const k of knots) {
+        if (!k.sprite.visible) continue;
+        const at = swirl(k.apex, origin, swirlTime);
+        k.sprite.position.set(at.x, at.y, at.z);
+        k.sprite.material.opacity = uniforms.uCollide.value;
+      }
     },
     dispose() {
       nebula.dispose();
       clouds.dispose();
-      for (const glow of [coreGlow, bulge, underglow]) {
+      for (const glow of [coreGlow, bulge, underglow, ...knots.map((k) => k.sprite)]) {
         glow.material.map?.dispose();
         glow.material.dispose();
       }
       bulge.geometry.dispose();
       underglow.geometry.dispose();
-      for (const obj of [sky, points, constellation, linkLines, bridgeLines]) {
+      for (const obj of [sky, points, constellation, linkLines, bridgeLines, arcLines, streams.mesh]) {
         obj.geometry.dispose();
         (obj.material as ShaderMaterial).dispose();
       }

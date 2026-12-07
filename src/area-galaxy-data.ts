@@ -34,6 +34,7 @@ const toNote = (app: App, file: TFile, anchor: string | null, backlinks: number)
   kind: kindOf(file.path),
   person: file.path.startsWith(PEOPLE_FOLDER),
   met: parseMet(app.metadataCache.getFileCache(file)?.frontmatter?.met_on),
+  project: app.metadataCache.getFileCache(file)?.frontmatter?.type === "project",
   folder: file.path.includes("/") ? file.path.split("/")[0] : null,
   areas: areasOf(app, file),
   anchor,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DAYS, type GalaxyNote, UNDATED, clusterLabel, layoutGalaxy, liftLightness, parseMet, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
+import { DAYS, type GalaxyNote, UNDATED, clusterLabel, collisionName, collisionPoint, layoutGalaxy, liftLightness, parseMet, spreadLabels, starSize, swirl } from "../src/area-galaxy.ts";
 import { CONTROLS, createTrail } from "../src/galaxy-nav.ts";
 
 const note = (id: string, areas: string[], extra: Partial<GalaxyNote> = {}): GalaxyNote => ({
@@ -49,6 +49,8 @@ const notes: GalaxyNote[] = [
   note("bridge.md", ["Work", "Fun"], { backlinks: 15 }),
   note("nested.md", ["Garden", "Life"], { backlinks: 15 }),
   note("mixed.md", ["Retired", "Work"], { backlinks: 15 }),
+  note("siblings.md", ["Garden", "Food"]),
+  note("venture.md", ["Fun", "Work", "Personal"], { project: true }),
   note("loose.md", []),
   note("Areas/Work.md", [], { anchor: "Work" }),
   ...Array.from({ length: 10 }, (_, i) =>
@@ -158,6 +160,24 @@ const nearestFun = Math.min(
 );
 assert.ok(nearestFun < Math.abs(turn(angleOf(end) - angleOf(star("bridge.md")))), "the bridge ends in the other area's arm");
 assert.ok(!galaxy.bridges.some((b) => galaxy.stars[b.star].id === "nested.md"), "no bridge to a note's own parent area");
+assert.ok(!galaxy.bridges.some((b) => galaxy.stars[b.star].id === "siblings.md"), "no bridge between areas on the same branch");
+
+{
+  const ids = (name: string) =>
+    (galaxy.collisions.find((c) => collisionName(c) === name)?.stars ?? []).map((i) => galaxy.stars[i].id).sort();
+  assert.deepEqual(ids("Fun × Work"), ["bridge.md", "venture.md"], "notes on two branches collide, roots sorted");
+  assert.deepEqual(ids("Fun × Personal"), ["venture.md"], "a three-branch note joins every pair");
+  assert.deepEqual(ids("Personal × Work"), ["venture.md"]);
+  assert.equal(galaxy.collisions.length, 3, "same-branch, archived and single-area notes don't collide");
+  assert.equal(galaxy.collisions[0].stars.length, 2, "the busiest pair comes first");
+  assert.equal(galaxy.collisions.find((c) => collisionName(c) === "Fun × Work")?.projects, 1, "projects are counted");
+  for (const c of galaxy.collisions) {
+    assert.deepEqual(collisionPoint(c, 0), c.from);
+    assert.deepEqual(collisionPoint(c, 1), c.to);
+    assert.ok(collisionPoint(c, 0.5).y > Math.max(c.from.y, c.to.y), "the arc rises over the disc");
+  }
+  console.log("collisions: ok");
+}
 
 const mixed = star("mixed.md");
 assert.ok(!mixed.archived && mixed.area === "Work", "a live area outranks an archived one");
@@ -299,6 +319,9 @@ console.log("area-galaxy disc: ok");
   assert.equal(trail.back()?.kind, "focus");
   assert.equal(trail.back()?.kind, "home");
   assert.equal(trail.back(), null, "nothing before home");
+  trail.visit({ kind: "collision", pair: "A × B" });
+  trail.visit({ kind: "collision", pair: "A × C" });
+  assert.deepEqual(trail.back(), { kind: "collision", pair: "A × B" }, "collision stops differ by pair");
   assert.ok(CONTROLS.every((c) => c.verb && c.desktop && c.vision), "every control has both inputs");
   console.log("galaxy nav: ok");
 }

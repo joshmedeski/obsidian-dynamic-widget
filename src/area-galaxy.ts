@@ -24,6 +24,7 @@ export interface GalaxyNote {
   modified?: number;
   person?: boolean;
   met?: number;
+  project?: boolean;
 }
 
 export interface Cluster extends Vec3 {
@@ -55,6 +56,15 @@ export interface Bridge {
   points: Vec3[];
 }
 
+export interface Collision {
+  roots: [string, string];
+  stars: number[];
+  projects: number;
+  from: Vec3;
+  via: Vec3;
+  to: Vec3;
+}
+
 export interface Dust extends Vec3 {
   size: number;
 }
@@ -65,6 +75,7 @@ export interface Galaxy {
   clusters: Cluster[];
   stars: Star[];
   bridges: Bridge[];
+  collisions: Collision[];
   dust: Dust[];
   radius: number;
   starFor: (note: GalaxyNote) => Star;
@@ -96,6 +107,7 @@ const HALO_THICKNESS = 0.2;
 const HALO_HEIGHT = 0.06;
 const ARCHIVE_SPREAD = 0.15;
 const BRIDGE_STEP = 0.08;
+const COLLISION_LIFT = 0.25;
 const TIP_GAP = 0.04;
 const DUST_PER_GAP = 12;
 const DUST_WIDTH = 0.5;
@@ -195,6 +207,14 @@ export function clusterLabel(name: string): string {
 
 export const DAYS = "Days";
 export const UNDATED = "Undated";
+
+export function collisionPoint(c: Collision, t: number): Vec3 {
+  const u = 1 - t;
+  const along = (k: "x" | "y" | "z") => u * u * c.from[k] + 2 * u * t * c.via[k] + t * t * c.to[k];
+  return { x: along("x"), y: along("y"), z: along("z") };
+}
+
+export const collisionName = (c: Collision) => c.roots.join(" × ");
 
 export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): Galaxy {
   const givenNames = new Set(givenAreas.map((a) => a.name));
@@ -472,10 +492,10 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     if (note.anchor !== null || star.area === null || star.archived || !placed(note)) return;
     const r = Math.hypot(star.x, star.z);
     const from = Math.atan2(star.x, star.z);
-    const skip = new Set(lineage(star.area));
+    const root = rootOf(star.area);
     for (const other of new Set(note.areas)) {
       const lane = lanes.get(other);
-      if (!lane || skip.has(other) || isArchived(other)) continue;
+      if (!lane || rootOf(other) === root || isArchived(other)) continue;
       const own = ownLanes.get(other) ?? lane;
       const to = spiral((own.lo + own.hi) / 2, r);
       const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -492,6 +512,33 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     }
   });
 
+  const byPair = new Map<string, Collision>();
+  notes.forEach((note, i) => {
+    if (note.anchor !== null || !placed(note) || stars[i].archived) return;
+    const roots = [
+      ...new Set(note.areas.filter((a) => parentOf.has(a) && !isArchived(a)).map(rootOf)),
+    ]
+      .filter((r) => !synthetic.has(r))
+      .sort();
+    for (let a = 0; a < roots.length; a++) {
+      for (let b = a + 1; b < roots.length; b++) {
+        const key = `${roots[a]}\u0000${roots[b]}`;
+        let collision = byPair.get(key);
+        if (!collision) {
+          const from = clusters.get(roots[a]) as Cluster;
+          const to = clusters.get(roots[b]) as Cluster;
+          const chord = Math.hypot(from.x - to.x, from.z - to.z);
+          const via = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 + COLLISION_LIFT * chord, z: (from.z + to.z) / 2 };
+          collision = { roots: [roots[a], roots[b]], stars: [], projects: 0, from: { x: from.x, y: from.y, z: from.z }, via, to: { x: to.x, y: to.y, z: to.z } };
+          byPair.set(key, collision);
+        }
+        collision.stars.push(i);
+        if (note.project) collision.projects++;
+      }
+    }
+  });
+  const collisions = [...byPair.values()].sort((a, b) => b.stars.length - a.stars.length || b.projects - a.projects);
+
   const dust: Dust[] = gaps.flatMap((gap) => {
     const rand = seededRandom(hashSeed(`dust:${gap.angle.toFixed(6)}`));
     return Array.from({ length: DUST_PER_GAP }, () => {
@@ -507,6 +554,7 @@ export function layoutGalaxy(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[])
     clusters: [...clusters.values()],
     stars,
     bridges,
+    collisions,
     dust,
     radius: halo * (1 + HALO_THICKNESS),
     starFor,

@@ -2,12 +2,14 @@ export type Stop =
   | { kind: "home" }
   | { kind: "focus"; area: string }
   | { kind: "isolate"; area: string }
-  | { kind: "inside" };
+  | { kind: "inside" }
+  | { kind: "collisions" }
+  | { kind: "collision"; pair: string };
 
 export const HOME: Stop = { kind: "home" };
 
-const sameStop = (a: Stop, b: Stop) =>
-  a.kind === b.kind && ("area" in a ? a.area : null) === ("area" in b ? b.area : null);
+const keyOf = (s: Stop) => ("area" in s ? s.area : "pair" in s ? s.pair : null);
+const sameStop = (a: Stop, b: Stop) => a.kind === b.kind && keyOf(a) === keyOf(b);
 
 export function createTrail() {
   const stops: Stop[] = [HOME];
@@ -54,6 +56,8 @@ export const CONTROLS: Control[] = [
   { verb: "Home", meaning: "Starting view", desktop: "H or double-click", vision: "Dock ⌂" },
   { verb: "Pause", meaning: "Freeze the swirl and spin", desktop: "Space", vision: "Dock ❚❚" },
   { verb: "Find", meaning: "Fly to a note and highlight it", desktop: "Type in Find a note…, Esc clears", vision: "Open it on the Mac with Follow on" },
+  { verb: "Collisions", meaning: "Light the notes where two branches meet", desktop: "C or ✦ in the button bar", vision: "Dock ✦ Collisions" },
+  { verb: "Collision", meaning: "Show one pair's notes and bridges", desktop: "Click a collision label", vision: "Tap a collision label" },
   { verb: "Follow", meaning: "Highlight the note open in Obsidian, dimming the rest", desktop: "◎ in the button bar", vision: "Dock ○ Follow" },
   { verb: "Menu", meaning: "Show or hide the controls", desktop: "Button bar, top right", vision: "Tap ☰ at the dock's left end" },
   { verb: "Help", meaning: "Show these controls", desktop: "?", vision: "Dock ?" },
