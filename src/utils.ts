@@ -166,18 +166,20 @@ export function isFilePrivate(app: App, file: TFile): boolean {
 }
 
 export function areasForCalendar(app: App, calendarName: string): string[] {
-  const wanted = calendarName.trim().toLowerCase();
+  return areasClaiming(app, "calendars", calendarName);
+}
+
+export function areasClaiming(app: App, key: string, name: string): string[] {
+  const wanted = name.trim().toLowerCase();
   if (!wanted) return [];
 
   const matches: string[] = [];
   for (const file of app.vault.getMarkdownFiles()) {
-
-    const calendars = app.metadataCache.getFileCache(file)?.frontmatter
-      ?.calendars;
-    if (calendars == null) continue;
+    const claimed = app.metadataCache.getFileCache(file)?.frontmatter?.[key];
+    if (claimed == null) continue;
 
     const declared = (
-      Array.isArray(calendars) ? calendars : [calendars]
+      Array.isArray(claimed) ? claimed : [claimed]
     ).filter((entry): entry is string => typeof entry === "string");
 
     const owns = declared.some(

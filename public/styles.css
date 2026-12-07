@@ -2154,3 +2154,26 @@ body.area-galaxy-active .app-container {
   display: flex;
   gap: var(--size-4-2);
 }
+
+.reminder-checkbox.task-list-item-checkbox {
+  position: absolute;
+  left: var(--dw-row-inset-x);
+  top: calc(var(--dw-row-inset-y) + 0.15em);
+  margin: 0;
+}
+
+.dw-list-item.reminder-row.is-completing {
+  opacity: 0.4;
+}
+
+.reminder-due {
+  font-variant-numeric: tabular-nums;
+}
+
+.reminder-due.is-overdue {
+  color: var(--text-error);
+}
+
+.reminder-list {
+  color: var(--text-faint);
+}

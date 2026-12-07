@@ -24,6 +24,7 @@ import {
   simplifyWikiLink,
 } from "./utils";
 import { noteCover, noteRow } from "./note-row";
+import { fetchReminders, groupByArea, renderReminderRows } from "./reminders";
 
 export interface WidgetContext {
   app: App;
@@ -705,11 +706,35 @@ const listens: HomeWidget = {
   },
 };
 
+const reminders: HomeWidget = {
+  id: "reminders",
+  title: "⏰ Reminders",
+  column: "side",
+  async render(el, ctx) {
+    const all = await fetchReminders();
+    if (all === null) {
+      el.createEl("p", { text: "Reminders unavailable.", cls: "home-widget-empty" });
+      return;
+    }
+    if (all.length === 0) {
+      el.createEl("p", { text: "All done. 🎉", cls: "home-widget-empty" });
+      return;
+    }
+    for (const group of groupByArea(ctx.app, all)) {
+      el.createEl("h4", { text: group.label, cls: "dynamic-widget-time-group-label" });
+      renderReminderRows(el.createEl("ul", { cls: "dw-list" }), ctx.app, ctx.plugin.privateMode, group.reminders, {
+        showList: false,
+      });
+    }
+  },
+};
+
 export const HOME_WIDGETS: HomeWidget[] = [
   projects,
   people,
   days,
   listens,
+  reminders,
   inbox,
   waiting,
   recentEvents,

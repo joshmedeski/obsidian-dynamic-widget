@@ -54,6 +54,8 @@ import {
   computeRelativeDateGroups,
 } from "./utils";
 import { noteCover, noteRow } from "./note-row";
+import { dueOnDay, type Reminder } from "./reminder-list";
+import { fetchReminders, reminderNote, renderReminderRows } from "./reminders";
 
 export const VIEW_TYPE_DYNAMIC_WIDGET = "dynamic-widget-view";
 const VIEW_BULLETS: Record<string, string> = {
@@ -1266,6 +1268,8 @@ export class DynamicWidgetView extends ItemView {
     });
 
     this.renderCalendarEventsSection(noteDate);
+    const isToday = isSameLocalDay(noteDate, new Date());
+    this.renderRemindersSection((r) => dueOnDay(r, noteDate, isToday));
 
     const allFiles = this.app.vault.getFiles();
 
@@ -1285,6 +1289,19 @@ export class DynamicWidgetView extends ItemView {
       "Projects/Waiting For/",
       `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For`,
     );
+  }
+
+  private renderRemindersSection(include: (reminder: Reminder) => boolean): void {
+    const sectionEl = this.contentEl.createEl("section");
+    void fetchReminders().then((all) => {
+      const reminders = all?.filter(include) ?? [];
+      if (!sectionEl.isConnected || reminders.length === 0) {
+        sectionEl.remove();
+        return;
+      }
+      sectionEl.createEl("h3", { text: "⏰ Reminders" });
+      renderReminderRows(sectionEl.createEl("ul", { cls: "dw-list" }), this.app, this.plugin.privateMode, reminders);
+    });
   }
 
   private renderCalendarEventsSection(date: Date): void {
@@ -1632,6 +1649,9 @@ export class DynamicWidgetView extends ItemView {
 
     if (activeFileType !== "day" && activeFileType !== "area") {
       this.renderAreaSuggestions(activeFile);
+    }
+    if (activeFileType !== "day") {
+      this.renderRemindersSection((r) => reminderNote(this.app, r)?.path === activeFile.path);
     }
 
     switch (activeFileType) {

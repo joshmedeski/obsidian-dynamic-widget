@@ -834,6 +834,25 @@ folder's key moves it back. `d` trashes through `fileManager.trashFile` after a
 confirm modal. While the view is the most recent main leaf, the Dynamic Widget
 renders the queue (`renderQueue`) instead of its normal content.
 
+## Reminders
+
+Apple Reminders come from the `rem` CLI (`rem list --incomplete -o json`),
+called like `ical` in `src/calendar.ts`: lazily-loaded `child_process`,
+macOS desktop only, cached `CACHE_TTL_MS`. Parsing, sorting and due labels
+live in `src/reminder-list.ts` (no `obsidian` import, checked by `npm test`);
+fetching, completing and rows in `src/reminders.ts`.
+
+- **Home**: the side-column ⏰ Reminders widget lists every incomplete
+  reminder, grouped by area. `rem` can't see Reminders' list groups (EventKit
+  doesn't expose them), so an area note claims lists with a `reminders:`
+  frontmatter list, like `calendars:` for events (`areasClaiming`). Unclaimed
+  lists group under their own name, after the areas.
+- **Sidebar, any non-day note**: reminders whose `obsidian://open?…&file=`
+  URL resolves to the note.
+- **Sidebar, day note**: reminders due that day; today's note adds overdue.
+- The checkbox runs `rem complete <id>`; clicking the row opens the linked
+  note, or the reminder in Reminders.app when it has none.
+
 ## Calendar month view
 
 **Open Calendar** opens `src/calendar-month-view.ts`: a month grid of `ical`
