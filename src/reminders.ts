@@ -1,37 +1,19 @@
-import { type App, Notice, Platform, type TFile } from "obsidian";
+import { type App, Notice, type TFile } from "obsidian";
 import { appendAreaPills } from "./area-pill";
 import { areaOrder, getAreaAncestors } from "./areas-hierarchy";
+import { runCli } from "./cli";
 import { noteRow } from "./note-row";
 import { dueLabel, isOverdue, parseReminders, type Reminder } from "./reminder-list";
 import { areasClaiming, isFilePrivate, onMiddleClick, openInTab } from "./utils";
 
-type ExecFile = typeof import("node:child_process").execFile;
-
-const REM_BINARY = "/Users/joshmedeski/go/bin/rem";
 const TIMEOUT_MS = 3000;
 const CACHE_TTL_MS = 30_000;
 const IGNORED_LISTS = new Set(["Groceries"]);
 
 let cache: { reminders: Reminder[]; expiresAt: number } | null = null;
 
-function loadExecFile(): ExecFile | null {
-  if (!Platform.isDesktopApp || !Platform.isMacOS) return null;
-  const load = (window as unknown as { require?: (id: string) => unknown }).require;
-  try {
-    return load ? (load("node:child_process") as { execFile: ExecFile }).execFile : null;
-  } catch {
-    return null;
-  }
-}
-
 function runRem(args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const execFile = loadExecFile();
-    if (!execFile) return reject(new Error("Reminders need a macOS desktop vault"));
-    execFile(REM_BINARY, args, { timeout: TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
-      err ? reject(err) : resolve(stdout),
-    );
-  });
+  return runCli("rem", args, TIMEOUT_MS);
 }
 
 export async function fetchReminders(): Promise<Reminder[] | null> {

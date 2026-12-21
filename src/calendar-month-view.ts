@@ -124,7 +124,7 @@ export class CalendarMonthView extends ItemView {
     void fetchEventsInRange(cells[0].day, cells[cells.length - 1].day).then((events) => {
       if (token !== this.renderToken) return;
       if (events === null) {
-        status.setText("Calendar events need a macOS desktop vault.");
+        status.setText("Calendar events need the ical CLI on macOS desktop.");
         return;
       }
       status.remove();

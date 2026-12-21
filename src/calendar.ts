@@ -1,8 +1,6 @@
 import { Platform } from "obsidian";
+import { runCli } from "./cli";
 
-type ExecFile = typeof import("node:child_process").execFile;
-
-const ICAL_BINARY = "/Users/joshmedeski/go/bin/ical";
 const FETCH_TIMEOUT_MS = 3000;
 const CACHE_TTL_MS = 30_000;
 const CALENDAR_RENAMES: Record<string, string> = {
@@ -59,38 +57,8 @@ function formatDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function loadExecFile(): ExecFile | null {
-  if (!Platform.isDesktopApp || !Platform.isMacOS) return null;
-  const load = (window as unknown as { require?: (id: string) => unknown })
-    .require;
-  if (!load) return null;
-  try {
-    return (load("node:child_process") as { execFile: ExecFile }).execFile;
-  } catch {
-    return null;
-  }
-}
-
 function runIcal(from: string, to: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const execFile = loadExecFile();
-    if (!execFile) {
-      reject(new Error("Calendar events need a macOS desktop vault"));
-      return;
-    }
-    execFile(
-      ICAL_BINARY,
-      ["list", "--from", from, "--to", to, "--output", "json"],
-      { timeout: FETCH_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        resolve(stdout);
-      },
-    );
-  });
+  return runCli("ical", ["list", "--from", from, "--to", to, "--output", "json"], FETCH_TIMEOUT_MS);
 }
 
 function parseEvents(stdout: string): CalendarEvent[] {

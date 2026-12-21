@@ -21,6 +21,31 @@ below, and the note's `icon` as a badge on the corner of the photo. Cards are
 ordered most-recently-modified first, and the number per row follows the width
 of the sidebar.
 
+## Calendar and Reminders (optional, macOS only)
+
+Events and reminders come from two command-line tools that read Apple Calendar and
+Apple Reminders through EventKit. Both need Go:
+
+```bash
+go install github.com/BRO3886/ical/cmd/ical@latest   # Calendar events
+go install github.com/BRO3886/rem/cmd/rem@latest     # Reminders
+```
+
+The first time the plugin calls them, macOS asks whether Obsidian may access Calendar
+and Reminders. If you denied it, turn it back on under System Settings → Privacy &
+Security. Obsidian doesn't see your shell's `PATH` when it's launched from the Dock, so
+the plugin looks for the binaries in `~/go/bin`, `/opt/homebrew/bin` and
+`/usr/local/bin`, in that order.
+
+Both are optional. Without them, or on Windows, Linux or mobile, the plugin loads
+normally and those sections fall back or step aside:
+
+| Where | Without `ical` | Without `rem` |
+|---|---|---|
+| Sidebar on a day note | Events lists that day's notes from your Events folder, or is hidden | Reminders is hidden |
+| Home | Today lists today's event notes, or "No events today." | "Reminders unavailable." |
+| Calendar view | "Calendar events need the ical CLI on macOS desktop." | — |
+
 ## Calendars and areas
 
 Clicking an event in the widget's **Events** section creates a note for it. To have

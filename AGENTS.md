@@ -142,9 +142,12 @@ renders the queue (`renderQueue`) instead of its normal content.
 
 ## Reminders
 
-Apple Reminders come from the `rem` CLI (`rem list --incomplete -o json`),
-called like `ical` in `src/calendar.ts`: lazily-loaded `child_process`,
-macOS desktop only, cached `CACHE_TTL_MS`. Parsing, sorting and due labels
+Apple Reminders come from the `rem` CLI (`rem list --incomplete -o json`).
+Both `rem` and `ical` run through `runCli` in `src/cli.ts`: lazily-loaded
+`child_process`, macOS desktop only, binary looked up in `~/go/bin`,
+`/opt/homebrew/bin` then `/usr/local/bin` (Obsidian doesn't get the shell's
+`PATH`). A missing binary rejects, and the fetchers return `null`, which every
+caller renders as a fallback. Results are cached `CACHE_TTL_MS`. Parsing, sorting and due labels
 live in `src/reminder-list.ts` (no `obsidian` import, checked by `npm test`);
 fetching, completing and rows in `src/reminders.ts`.
 
