@@ -1,5 +1,6 @@
 import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
 
+import { filterAreasPropSuggestions } from './areas-prop-suggest';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
 import { AreasView, folderCounter, renderCounts, VIEW_TYPE_AREAS } from './areas-view';
@@ -52,6 +53,7 @@ export default class DynamicWidgetPlugin extends Plugin {
     this.addSettingTab(new DynamicWidgetSettingTab(this.app, this));
 
     this.editorFooter.attach(this);
+    filterAreasPropSuggestions(this);
 
     const renderNoteTitles = () => this.renderNoteTitles();
     this.registerEvent(this.app.workspace.on('file-open', renderNoteTitles));
