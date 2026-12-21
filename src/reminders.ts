@@ -10,6 +10,7 @@ type ExecFile = typeof import("node:child_process").execFile;
 const REM_BINARY = "/Users/joshmedeski/go/bin/rem";
 const TIMEOUT_MS = 3000;
 const CACHE_TTL_MS = 30_000;
+const IGNORED_LISTS = new Set(["Groceries"]);
 
 let cache: { reminders: Reminder[]; expiresAt: number } | null = null;
 
@@ -36,7 +37,9 @@ function runRem(args: string[]): Promise<string> {
 export async function fetchReminders(): Promise<Reminder[] | null> {
   if (cache && cache.expiresAt > Date.now()) return cache.reminders;
   try {
-    const reminders = parseReminders(await runRem(["list", "--incomplete", "-o", "json"]));
+    const reminders = parseReminders(await runRem(["list", "--incomplete", "-o", "json"])).filter(
+      (r) => !IGNORED_LISTS.has(r.list),
+    );
     cache = { reminders, expiresAt: Date.now() + CACHE_TTL_MS };
     return reminders;
   } catch {
