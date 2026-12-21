@@ -31,6 +31,7 @@ import {
 } from './dynamic-widget-view';
 import { EditorFooter } from './editor-footer';
 import { HomeView, VIEW_TYPE_HOME } from './home-view';
+import { NutilitiView, VIEW_TYPE_NUTILITI } from './nutiliti-view';
 import {
   PrivateNoteView,
   VIEW_TYPE_PRIVATE_NOTE,
@@ -156,6 +157,7 @@ export default class DynamicWidgetPlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_HOME, (leaf) => new HomeView(leaf, this));
+    this.registerView(VIEW_TYPE_NUTILITI, (leaf) => new NutilitiView(leaf, this));
     this.registerView(VIEW_TYPE_CALENDAR_MONTH, (leaf) => new CalendarMonthView(leaf, this));
 
     const replaceEmptyTabs = () => {
@@ -254,6 +256,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Area Table',
       callback: () => {
         this.activateAreaTableView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-nutiliti-view',
+      name: 'Open Nutiliti',
+      callback: () => {
+        void this.activateNutilitiView();
       },
     });
 
@@ -434,8 +444,10 @@ export default class DynamicWidgetPlugin extends Plugin {
       (leaf.view as AreaTableView).refreshContent();
     }
 
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HOME)) {
-      (leaf.view as HomeView).refreshContent();
+    for (const type of [VIEW_TYPE_HOME, VIEW_TYPE_NUTILITI]) {
+      for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+        (leaf.view as HomeView).refreshContent();
+      }
     }
 
     // Re-render someday maybe view
@@ -548,6 +560,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateLibraryView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_LIBRARY, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateNutilitiView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_NUTILITI, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 

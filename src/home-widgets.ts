@@ -69,7 +69,7 @@ const HEATMAP_DAY_LABELS: [number, string][] = [
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
 
-function ago(ms: number): string {
+export function ago(ms: number): string {
   const seconds = (ms - Date.now()) / 1000;
   const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ["year", 31_536_000],
@@ -96,7 +96,7 @@ function clock(date: Date): string {
     .replace(/\s?(AM|PM)$/i, (_, p: string) => p.toLowerCase());
 }
 
-function filesIn(app: App, folder: string): TFile[] {
+export function filesIn(app: App, folder: string): TFile[] {
   return app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(`${folder}/`));
 }
 
@@ -135,7 +135,7 @@ function activeMedia(app: App): { file: TFile; type: string }[] {
     .filter((m): m is { file: TFile; type: string } => m.type !== null);
 }
 
-function activeProjects(app: App): TFile[] {
+export function activeProjects(app: App): TFile[] {
   return filesIn(app, "Projects/Active").filter((f) => !mediaType(app, f));
 }
 
@@ -193,7 +193,7 @@ function listRow(
   return { liEl, metaEl };
 }
 
-function fileList(
+export function fileList(
   ctx: WidgetContext,
   el: HTMLElement,
   files: TFile[],
@@ -268,38 +268,40 @@ const projects: HomeWidget = {
   title: `${FOLDER_ICONS["Projects/Active"]} Active Projects`,
   count: (app) => activeProjects(app).length,
   column: "main",
-  async render(el, ctx) {
-    const { app } = ctx;
-    const order = areaOrder(app);
-    const rank = new Map(activeProjects(app).map((f) => [f, areaRank(app, order, firstArea(app, f))]));
-    const files = [...rank.keys()].sort(
-      (a, b) => (rank.get(a) as number) - (rank.get(b) as number) || a.basename.localeCompare(b.basename),
-    );
-    if (files.length === 0) {
-      el.createEl("p", { text: "No active projects.", cls: "home-widget-empty" });
-      return;
-    }
-
-    const list = el.createEl("ul", { cls: "dw-list home-projects" });
-    for (const file of files) {
-      const { liEl, metaEl: tags } = listRow(ctx, list, file);
-      const color = areaColor(app, firstArea(app, file), ctx.plugin.privateMode);
-      if (color) liEl.style.setProperty("--area-color", color);
-      const { open, done } = openTasks(app, file);
-
-      const deadline = formatRelativeDeadline(frontmatter(app, file).deadline as string);
-      if (deadline) tags.createSpan({ text: deadline, cls: "home-project-tag" });
-
-      const total = open + done;
-      if (total > 0) {
-        const progress = tags.createDiv("home-project-progress");
-        const ring = progress.createDiv("home-project-ring");
-        ring.style.setProperty("--pct", String(Math.round((done / total) * 100)));
-        progress.createSpan({ text: `${done}/${total}`, cls: "home-project-count" });
-      }
-    }
-  },
+  render: (el, ctx) => renderProjects(el, ctx, activeProjects(ctx.app)),
 };
+
+export function renderProjects(el: HTMLElement, ctx: WidgetContext, projects: TFile[]): void {
+  const { app } = ctx;
+  const order = areaOrder(app);
+  const rank = new Map(projects.map((f) => [f, areaRank(app, order, firstArea(app, f))]));
+  const files = [...rank.keys()].sort(
+    (a, b) => (rank.get(a) as number) - (rank.get(b) as number) || a.basename.localeCompare(b.basename),
+  );
+  if (files.length === 0) {
+    el.createEl("p", { text: "No active projects.", cls: "home-widget-empty" });
+    return;
+  }
+
+  const list = el.createEl("ul", { cls: "dw-list home-projects" });
+  for (const file of files) {
+    const { liEl, metaEl: tags } = listRow(ctx, list, file);
+    const color = areaColor(app, firstArea(app, file), ctx.plugin.privateMode);
+    if (color) liEl.style.setProperty("--area-color", color);
+    const { open, done } = openTasks(app, file);
+
+    const deadline = formatRelativeDeadline(frontmatter(app, file).deadline as string);
+    if (deadline) tags.createSpan({ text: deadline, cls: "home-project-tag" });
+
+    const total = open + done;
+    if (total > 0) {
+      const progress = tags.createDiv("home-project-progress");
+      const ring = progress.createDiv("home-project-ring");
+      ring.style.setProperty("--pct", String(Math.round((done / total) * 100)));
+      progress.createSpan({ text: `${done}/${total}`, cls: "home-project-count" });
+    }
+  }
+}
 
 export async function renderToday(
   el: HTMLElement,
@@ -651,20 +653,23 @@ const people: HomeWidget = {
       el.createEl("p", { text: "No relationships in your day notes or events yet.", cls: "home-widget-empty" });
       return;
     }
-
-    const row = el.createDiv("home-shelf home-people");
-    for (const person of recent.slice(0, RECENT_PEOPLE)) {
-      const item = row.createDiv("home-shelf-item");
-      item.style.setProperty("--cover-ratio", "1");
-      const src = coverSrc(ctx, person);
-      if (src) item.createEl("img", { cls: "home-shelf-cover", attr: { src, alt: "" } });
-      else item.createDiv({ text: noteBullet(app, person), cls: "home-shelf-cover is-placeholder" });
-      item.createDiv({ text: title(ctx, person), cls: "home-shelf-title" });
-      item.setAttr("aria-label", title(ctx, person));
-      makeOpenable(ctx, item, person);
-    }
+    renderPeople(el, ctx, recent);
   },
 };
+
+export function renderPeople(el: HTMLElement, ctx: WidgetContext, people: TFile[]): void {
+  const row = el.createDiv("home-shelf home-people");
+  for (const person of people.slice(0, RECENT_PEOPLE)) {
+    const item = row.createDiv("home-shelf-item");
+    item.style.setProperty("--cover-ratio", "1");
+    const src = coverSrc(ctx, person);
+    if (src) item.createEl("img", { cls: "home-shelf-cover", attr: { src, alt: "" } });
+    else item.createDiv({ text: noteBullet(ctx.app, person), cls: "home-shelf-cover is-placeholder" });
+    item.createDiv({ text: title(ctx, person), cls: "home-shelf-title" });
+    item.setAttr("aria-label", title(ctx, person));
+    makeOpenable(ctx, item, person);
+  }
+}
 
 const listens: HomeWidget = {
   id: "listens",

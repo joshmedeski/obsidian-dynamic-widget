@@ -16,7 +16,8 @@ export class HomeView extends ItemView {
   private gridEl: HTMLElement = document.createElement("div");
   private bodies = new Map<string, HTMLElement>();
   private headings = new Map<string, HTMLElement>();
-  private scheduleRefresh = debounce(() => this.refresh(), 500, true);
+  protected widgets: HomeWidget[] = HOME_WIDGETS;
+  protected scheduleRefresh = debounce(() => this.refresh(), 500, true);
 
   constructor(leaf: WorkspaceLeaf, plugin: DynamicWidgetPlugin) {
     super(leaf);
@@ -58,7 +59,7 @@ export class HomeView extends ItemView {
     for (const column of HOME_COLUMNS) {
       columns.set(column, this.gridEl.createDiv(`home-column is-${column}`));
     }
-    for (const widget of HOME_WIDGETS) {
+    for (const widget of this.widgets) {
       const card = (columns.get(widget.column) ?? this.gridEl).createDiv("home-widget");
       card.dataset.widget = widget.id;
       if (widget.title) {
@@ -76,7 +77,7 @@ export class HomeView extends ItemView {
   }
 
   private refresh(): void {
-    for (const widget of HOME_WIDGETS) this.renderWidget(widget);
+    for (const widget of this.widgets) this.renderWidget(widget);
   }
 
   private renderWidget(widget: HomeWidget): void {

@@ -18,7 +18,7 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:city` | Same, for the WebXR area city page (`WEB_ENTRY=city` → `build/city.js`). |
 | `npm run dev:area-library` | Same, for the WebXR area library page (`WEB_ENTRY=area-library` → `build/area-library.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts`, `scripts/check-area-city.ts`, `scripts/check-area-library.ts` and `scripts/check-first-person.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts, calendar month grid and first-person movement. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-nutiliti-work.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts`, `scripts/check-area-city.ts`, `scripts/check-area-library.ts` and `scripts/check-first-person.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts, calendar month grid and first-person movement. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -949,6 +949,22 @@ fetching, completing and rows in `src/reminders.ts`.
 - **Sidebar, day note**: reminders due that day; today's note adds overdue.
 - The checkbox runs `rem complete <id>`; clicking the row opens the linked
   note, or the reminder in Reminders.app when it has none.
+
+## Nutiliti
+
+**Open Nutiliti** (`src/nutiliti-view.ts`) is a work dashboard laid out like
+Home: `NutilitiView` extends `HomeView` and only swaps `widgets`. Projects
+(`renderProjects`, Active projects under the Nutiliti area or a descendant)
+and Relationships (Home's `renderPeople` shelf, the 8 most recently edited
+Nutiliti people) come from the vault. Pull Requests (side column), Worktrees and Issues
+(grouped by board status, in hud's order) come from `~/.cache/hud/nutiliti-work`,
+the cached output of hud's `nutiliti-work` recipe (`~/c/dotfiles/.config/hud/pages/nutiliti.toml`).
+That JSON already has its icons baked in, so `parseWork` in `src/nutiliti-work.ts`
+(no `obsidian` import, checked by `npm test`) reads priority and effort back
+from `priorityColor`/`effortColor`. The plugin never runs hud: the view
+`fs.watch`es the cache directory and re-renders when hud rewrites the file.
+Rows open the issue on GitHub; a PR row, or the PR chip, opens the PR. With
+private mode on, titles are redacted because the Nutiliti area is `private`.
 
 ## Calendar month view
 
