@@ -1,10 +1,11 @@
-import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { filterAreasPropSuggestions } from './areas-prop-suggest';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
 import { AreasView, folderCounter, renderCounts, VIEW_TYPE_AREAS } from './areas-view';
-import { findAreaNode } from './areas-hierarchy';
+import { findAreaNode, getAllAreaFiles } from './areas-hierarchy';
+import { type CalendarInfo, clearCalendarCache, fetchCalendars, HIDDEN_CALENDARS } from './calendar';
 import { CalendarMonthView, VIEW_TYPE_CALENDAR_MONTH } from './calendar-month-view';
 import {
   FolderTriageView,
@@ -25,13 +26,15 @@ import {
   SomedayMaybeView,
   VIEW_TYPE_SOMEDAY_MAYBE,
 } from './someday-maybe-view';
-import { dayFileNameRegex, DEFAULT_FOLDERS, DEFAULT_ORDER, ORDER, FOLDER_ICONS, FOLDERS, type FolderRole, ROLES, roleOfFolder, formatDayNoteTitle, isFilePrivate, noteBullet, inFolder } from './utils';
+import { CALENDAR_AREAS, dayFileNameRegex, DEFAULT_FOLDERS, DEFAULT_ORDER, ORDER, FOLDER_ICONS, FOLDERS, type FolderRole, ROLES, roleOfFolder, formatDayNoteTitle, isFilePrivate, noteBullet, inFolder } from './utils';
 
 interface PluginData {
   privateMode: boolean;
   folders?: Partial<Record<FolderRole, string>>;
   order?: FolderRole[];
   sidebarTabs?: boolean;
+  calendarAreas?: Record<string, string>;
+  hiddenCalendars?: string[];
 }
 
 const DEFAULT_DATA: PluginData = { privateMode: false };
@@ -48,6 +51,8 @@ export default class DynamicWidgetPlugin extends Plugin {
     Object.assign(FOLDERS, data?.folders);
     if (data?.order) ORDER.splice(0, ORDER.length, ...data.order.filter((role) => ROLES.includes(role)));
     this.sidebarTabs = data?.sidebarTabs ?? false;
+    Object.assign(CALENDAR_AREAS, data?.calendarAreas);
+    data?.hiddenCalendars?.forEach((id) => HIDDEN_CALENDARS.add(id));
     document.body.toggleClass('dw-sidebar-tabs', this.sidebarTabs);
     this.register(() => document.body.removeClass('dw-sidebar-tabs'));
     this.addSettingTab(new DynamicWidgetSettingTab(this.app, this));
@@ -244,7 +249,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       ROLES.filter((role) => FOLDERS[role] !== DEFAULT_FOLDERS[role]).map((role) => [role, FOLDERS[role]]),
     );
     const order = ORDER.join() === DEFAULT_ORDER.join() ? undefined : [...ORDER];
-    await this.saveData({ privateMode: this.privateMode, folders, order, sidebarTabs: this.sidebarTabs } satisfies PluginData);
+    await this.saveData({ privateMode: this.privateMode, folders, order, sidebarTabs: this.sidebarTabs, calendarAreas: CALENDAR_AREAS, hiddenCalendars: [...HIDDEN_CALENDARS] } satisfies PluginData);
   }
 
   async setLayout({ folders, order }: { folders?: Partial<Record<FolderRole, string>>; order?: FolderRole[] }): Promise<void> {
@@ -252,6 +257,21 @@ export default class DynamicWidgetPlugin extends Plugin {
     if (order) ORDER.splice(0, ORDER.length, ...order);
     await this.savePluginData();
     this.renderNoteTitles();
+    this.refreshViews();
+  }
+
+  async setCalendarArea(calendarId: string, area: string): Promise<void> {
+    if (area) CALENDAR_AREAS[calendarId] = area;
+    else delete CALENDAR_AREAS[calendarId];
+    await this.savePluginData();
+    this.refreshViews();
+  }
+
+  async setCalendarHidden(calendarId: string, hidden: boolean): Promise<void> {
+    if (hidden) HIDDEN_CALENDARS.add(calendarId);
+    else HIDDEN_CALENDARS.delete(calendarId);
+    clearCalendarCache();
+    await this.savePluginData();
     this.refreshViews();
   }
 
@@ -466,6 +486,8 @@ export default class DynamicWidgetPlugin extends Plugin {
 }
 
 class DynamicWidgetSettingTab extends PluginSettingTab {
+  private calendars: CalendarInfo[] = [];
+
   constructor(app: App, private plugin: DynamicWidgetPlugin) {
     super(app, plugin);
   }
@@ -478,5 +500,46 @@ class DynamicWidgetSettingTab extends PluginSettingTab {
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.sidebarTabs).onChange((value) => void this.plugin.setSidebarTabs(value)),
       );
+
+    new Setting(this.containerEl).setName('Calendars').setHeading();
+    new Setting(this.containerEl)
+      .setName('Calendar areas')
+      .setDesc("Events from a calendar take its area. Calendars set to None fall back to an area's calendars: frontmatter. Hidden calendars are ignored everywhere.")
+      .addButton((button) =>
+        button.setButtonText(this.calendars.length ? 'Reload calendars' : 'Load calendars').onClick(async () => {
+          try {
+            this.calendars = await fetchCalendars();
+          } catch (err) {
+            new Notice(`Couldn't load calendars: ${err instanceof Error ? err.message : err}`);
+            return;
+          }
+          this.display();
+        }),
+      );
+
+    const areas = getAllAreaFiles(this.app).map((file) => file.basename);
+    for (const calendar of this.calendars) {
+      const current = CALENDAR_AREAS[calendar.id] ?? '';
+      const hidden = HIDDEN_CALENDARS.has(calendar.id);
+      const row = new Setting(this.containerEl)
+        .setName(calendar.title)
+        .setDesc(calendar.source)
+        .addExtraButton((button) =>
+          button
+            .setIcon(hidden ? 'eye-off' : 'eye')
+            .setTooltip(hidden ? 'Show calendar' : 'Hide calendar')
+            .onClick(async () => {
+              await this.plugin.setCalendarHidden(calendar.id, !hidden);
+              this.display();
+            }),
+        )
+        .addDropdown((dropdown) => {
+          dropdown.addOption('', 'None');
+          for (const area of areas) dropdown.addOption(area, area);
+          if (current && !areas.includes(current)) dropdown.addOption(current, current);
+          dropdown.setValue(current).setDisabled(hidden).onChange((area) => void this.plugin.setCalendarArea(calendar.id, area));
+        });
+      row.settingEl.toggleClass('dw-calendar-hidden', hidden);
+    }
   }
 }

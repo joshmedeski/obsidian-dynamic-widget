@@ -171,8 +171,11 @@ events (same source as the widget's Events section, via `fetchEventsInRange`).
 view state, so it survives a reload. Clicking a day opens its note in a new tab,
 creating an empty `Days/YYYY-MM-DD.md` if there isn't one. Events render through
 `renderEventRows` in `src/calendar-events.ts`, shared with the sidebar; an event
-with no note takes the areas of whichever note claims its calendar in a
-`calendars:` frontmatter list. Grid and day-bucketing live in `src/month-grid.ts` (no `obsidian`
+with no note takes the area its calendar id is mapped to in settings
+(`CALENDAR_AREAS`, **Calendars** section, loaded from `ical calendars`), else
+the areas of whichever note claims its calendar in a `calendars:` frontmatter
+list. Calendars hidden in settings (`HIDDEN_CALENDARS`) are dropped in
+`parseEvents`, so they vanish everywhere. Grid and day-bucketing live in `src/month-grid.ts` (no `obsidian`
 import, checked by `npm test`). Multi-day events appear on every day they cover.
 
 ## Releases

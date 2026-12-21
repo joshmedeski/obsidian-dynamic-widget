@@ -1778,3 +1778,7 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .dw-list-item.is-hidden-role {
   opacity: 0.6;
 }
+
+.dw-calendar-hidden .setting-item-info {
+  opacity: 0.5;
+}

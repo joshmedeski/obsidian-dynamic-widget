@@ -217,8 +217,11 @@ export function isFilePrivate(app: App, file: TFile): boolean {
   return false;
 }
 
-export function areasForCalendar(app: App, calendarName: string): string[] {
-  return areasClaiming(app, "calendars", calendarName);
+export const CALENDAR_AREAS: Record<string, string> = {};
+
+export function areasForCalendar(app: App, event: { calendar: string; calendarId?: string }): string[] {
+  const area = event.calendarId && CALENDAR_AREAS[event.calendarId];
+  return area ? [area] : areasClaiming(app, "calendars", event.calendar);
 }
 
 export function areasClaiming(app: App, key: string, name: string): string[] {

@@ -3,9 +3,6 @@ import { runCli } from "./cli";
 
 const FETCH_TIMEOUT_MS = 3000;
 const CACHE_TTL_MS = 30_000;
-const CALENDAR_RENAMES: Record<string, string> = {
-  "B655D178-ABB0-4664-8BE0-FE5CF4CC312A": "Nutiliti",
-};
 
 export type CalendarAttendee = {
   name: string;
@@ -19,12 +16,19 @@ export type CalendarEvent = {
   endDate: Date;
   allDay: boolean;
   calendar: string;
+  calendarId?: string;
   location?: string;
   status?: string;
   availability?: string;
   notes?: string;
   attendees?: CalendarAttendee[];
   organizer?: string;
+};
+
+export type CalendarInfo = {
+  id: string;
+  title: string;
+  source: string;
 };
 
 type IcalEventJson = {
@@ -49,6 +53,8 @@ type CacheEntry = {
 };
 
 const cache = new Map<string, CacheEntry>();
+
+export const HIDDEN_CALENDARS = new Set<string>();
 
 function formatDate(date: Date): string {
   const y = date.getFullYear();
@@ -79,7 +85,7 @@ function parseEvents(stdout: string): CalendarEvent[] {
 
   for (const ev of json) {
     if (ev.status === "canceled") continue;
-    if (ev.calendar === "Birthdays") continue;
+    if (ev.calendar_id && HIDDEN_CALENDARS.has(ev.calendar_id)) continue;
 
     const dedupeKey = `${ev.title}|${ev.start_date}|${ev.all_day ? "d" : "t"}`;
     if (seen.has(dedupeKey)) continue;
@@ -91,7 +97,8 @@ function parseEvents(stdout: string): CalendarEvent[] {
       startDate: new Date(ev.start_date),
       endDate: new Date(ev.end_date),
       allDay: ev.all_day,
-      calendar: (ev.calendar_id && CALENDAR_RENAMES[ev.calendar_id]) || ev.calendar,
+      calendar: ev.calendar,
+      calendarId: ev.calendar_id,
       location: ev.location,
       status: ev.status,
       availability: ev.availability,
@@ -107,6 +114,10 @@ function parseEvents(stdout: string): CalendarEvent[] {
   });
 
   return events;
+}
+
+export async function fetchCalendars(): Promise<CalendarInfo[]> {
+  return JSON.parse(await runCli("ical", ["calendars", "-o", "json"], FETCH_TIMEOUT_MS));
 }
 
 export function fetchEventsForDate(

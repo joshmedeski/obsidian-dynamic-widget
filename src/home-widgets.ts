@@ -343,7 +343,7 @@ export async function renderToday(
     if (!ctx.plugin.privateMode) return false;
     const note = eventNoteFor(notes, event);
     if (note) return isFilePrivate(app, note);
-    return areasForCalendar(app, event.calendar).some((name) => {
+    return areasForCalendar(app, event).some((name) => {
       const file = areaFile(app, name);
       return file ? isFilePrivate(app, file) : false;
     });
@@ -375,7 +375,7 @@ export async function renderToday(
       text: hidden(event) ? redactText(event.title) : event.title,
       cls: "home-event-title",
     });
-    const meta: string[] = [event.calendar];
+    const meta: string[] = [areasForCalendar(app, event).join(", ") || event.calendar];
     if (isLive) meta.unshift("happening now");
     if (!event.allDay && !nextMarked && event.startDate > now) {
       meta.unshift(rtf.format(Math.round((event.startDate.getTime() - now.getTime()) / 60_000), "minute"));

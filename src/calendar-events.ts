@@ -207,7 +207,7 @@ export function renderEventRows(
 
     const areas = note
       ? noteAreas(app, note)
-      : areasForCalendar(app, ev.calendar);
+      : areasForCalendar(app, ev);
 
     const icon = note
       ? noteBullet(app, note, DEFAULT_EVENT_BULLET)
@@ -308,7 +308,7 @@ export async function openOrCreateEventNote(
   const path = pickEventNotePath(app, event);
   const content = buildEventNoteContent(
     event,
-    areasForCalendar(app, event.calendar),
+    areasForCalendar(app, event),
   );
   try {
     const file = await app.vault.create(path, content);
