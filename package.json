@@ -5,7 +5,7 @@
     "dev": "vite build --watch --mode development",
     "build": "npm run check && vite build --mode production",
     "check": "tsc -noEmit -skipLibCheck",
-    "test": "node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-reminder-list.ts"
+    "test": "node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-reminder-list.ts && node --no-warnings scripts/check-inherit.ts"
   },
   "devDependencies": {
     "@types/node": "20.19.4",

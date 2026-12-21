@@ -17,7 +17,7 @@ TMDB collections and the Area Graph moved to `~/c/ob/3d-playground`
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run build` | `npm run check`, then a minified production bundle. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-month-grid.ts` and `scripts/check-reminder-list.ts`, assert-based checks of the calendar month grid and reminder parsing. |
+| `npm test` | Runs `scripts/check-month-grid.ts`, `scripts/check-reminder-list.ts` and `scripts/check-inherit.ts`, assert-based checks of the calendar month grid, reminder parsing and icon inheritance. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -124,6 +124,13 @@ type switch — do not put `renderMedia` back inside the per-type renderers. Con
   holds a **vault-relative** path (the Python CLI emitted an absolute one).
 - `loadAreas` reads `Areas/*.md` one level deep, via `metadataCache` rather
   than a hand-rolled YAML parser, so real frontmatter rules apply.
+
+## Icons
+
+`noteBullet` and `areaIcon` in `src/utils.ts` use the note's own `icon`, else the
+nearest one up its `areas:` tree (`src/inherit.ts`: depth-first, listed order,
+cycle-safe). Notes with none fall back to their folder's icon. Relationship
+cover cards show only the note's own `icon`.
 
 ## Folder triage
 

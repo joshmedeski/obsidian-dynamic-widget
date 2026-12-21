@@ -1,6 +1,7 @@
 import { type App, parseFrontMatterAliases, TFile, type WorkspaceLeaf } from "obsidian";
+import { inherited } from "./inherit";
 
-/** Bullet shown for a list item whose note has no `icon` frontmatter. */
+/** Bullet shown for a list item whose note has no `icon`, own or inherited from its areas. */
 export const DEFAULT_BULLET = "\u23FA\uFE0F";
 
 export const FOLDER_ROLES = {
@@ -168,11 +169,29 @@ export function resolveAreaFile(app: App, name: string): TFile | null {
   );
 }
 
-export function areaIcon(app: App, areaName: string): string | undefined {
-  const file = resolveAreaFile(app, areaName);
-  if (!file) return undefined;
+function ownIcon(app: App, file: TFile): string | undefined {
   const icon = app.metadataCache.getFileCache(file)?.frontmatter?.icon;
   return typeof icon === "string" && icon.length > 0 ? icon : undefined;
+}
+
+function areaFilesOf(app: App, file: TFile): TFile[] {
+  const areas = app.metadataCache.getFileCache(file)?.frontmatter?.areas;
+  return normalizeAreasFrontmatter(areas ?? [])
+    .map((area) => resolveAreaFile(app, simplifyWikiLink(area)))
+    .filter((area): area is TFile => area !== null);
+}
+
+function inheritedIcon(app: App, file: TFile): string | undefined {
+  return inherited(
+    file,
+    (f) => ownIcon(app, f),
+    (f) => areaFilesOf(app, f),
+  );
+}
+
+export function areaIcon(app: App, areaName: string): string | undefined {
+  const file = resolveAreaFile(app, areaName);
+  return file ? inheritedIcon(app, file) : undefined;
 }
 
 export function noteBullet(
@@ -180,16 +199,7 @@ export function noteBullet(
   file: TFile,
   fallback: string = DEFAULT_BULLET,
 ): string {
-  const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-  const icon = frontmatter?.icon;
-  if (typeof icon === "string" && icon.length > 0) return icon;
-
-  const areas = normalizeAreasFrontmatter(frontmatter?.areas ?? []) ?? [];
-  for (const area of areas) {
-    const icon = areaIcon(app, simplifyWikiLink(area));
-    if (icon) return icon;
-  }
-  return folderIcon(file) ?? fallback;
+  return inheritedIcon(app, file) ?? folderIcon(file) ?? fallback;
 }
 
 export function noteDisplayName(app: App, file: TFile): string {
