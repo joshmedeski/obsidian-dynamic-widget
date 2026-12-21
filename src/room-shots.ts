@@ -1,6 +1,6 @@
 import { type App, normalizePath } from "obsidian";
 import { Color, type Object3D, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, type Vector3Like, WebGLRenderer } from "three";
-import { collectGalaxyData } from "./area-galaxy-data";
+import { collectAreaLibraryData, collectGalaxyData } from "./area-galaxy-data";
 import {
   BACKGROUND as GALAXY_BACKGROUND,
   INTRO_SECONDS,
@@ -11,6 +11,7 @@ import {
   readableOnSky,
 } from "./area-galaxy-scene";
 import { BACKGROUND as CITY_BACKGROUND, createCityScene } from "./area-city-scene";
+import { BACKGROUND as AREA_LIBRARY_BACKGROUND, createAreaLibrary } from "./area-library-scene";
 import { POSTER_PREFIX } from "./collections";
 import type { Collections } from "./collections-data";
 import type { CoverCache } from "./cover-cache";
@@ -109,7 +110,7 @@ export async function shootRooms(app: App, pluginDir: string, covers: CoverCache
     return covers.get(file);
   };
   const videos = await collections.videoStoreData();
-  const rooms: [string, () => Room][] = [
+  const rooms: [string, () => Room | Promise<Room>][] = [
     [
       "records",
       () => {
@@ -133,6 +134,10 @@ export async function shootRooms(app: App, pluginDir: string, covers: CoverCache
         return { ...city, eye, look: pose.target, background: CITY_BACKGROUND, shadows: true, settled: () => Promise.resolve() };
       },
     ],
+    ["area-library", async () => {
+      const library = createAreaLibrary(await collectAreaLibraryData(app));
+      return { ...library, ...library.overview, background: AREA_LIBRARY_BACKGROUND, shadows: false };
+    }],
   ];
   const dir = normalizePath(`${pluginDir}/.cache/shots`);
   if (!(await app.vault.adapter.exists(dir))) await app.vault.adapter.mkdir(dir);
@@ -142,7 +147,7 @@ export async function shootRooms(app: App, pluginDir: string, covers: CoverCache
   renderer.shadowMap.type = PCFSoftShadowMap;
   try {
     for (const [name, make] of rooms) {
-      const room = make();
+      const room = await make();
       try {
         await room.settled();
         const scene = new Scene();

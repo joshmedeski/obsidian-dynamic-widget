@@ -97,3 +97,9 @@ export function collectGalaxyData(app: App): GalaxyData {
     labelIcons: { [DAYS]: FOLDER_ICONS.Days },
   };
 }
+
+export async function collectAreaLibraryData(app: App): Promise<GalaxyData & { northText: string }> {
+  const file = app.vault.getFileByPath(NORTH_STAR_PATH);
+  const text = file ? await app.vault.cachedRead(file) : "";
+  return { ...collectGalaxyData(app), northText: text.replace(/^---\n[\s\S]*?\n---\n/, "") };
+}

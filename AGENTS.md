@@ -16,8 +16,9 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:videos` | Same, for the WebXR video store page (`WEB_ENTRY=videos` → `build/videos.js`). |
 | `npm run dev:library` | Same, for the WebXR library page (`WEB_ENTRY=library` → `build/library.js`). |
 | `npm run dev:city` | Same, for the WebXR area city page (`WEB_ENTRY=city` → `build/city.js`). |
+| `npm run dev:area-library` | Same, for the WebXR area library page (`WEB_ENTRY=area-library` → `build/area-library.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts`, `scripts/check-area-city.ts` and `scripts/check-first-person.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts, calendar month grid and first-person movement. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts`, `scripts/check-area-city.ts`, `scripts/check-area-library.ts` and `scripts/check-first-person.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts, calendar month grid and first-person movement. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -556,6 +557,58 @@ goes home. The headset page (`/obsidian-dynamic-widget/city`,
 tabletop in front of you: pinch a building to caption it, pinch again to
 open, one-hand drag turns the table, two hands scale and move it. The
 screenshot is generated with the rooms (`shootRooms`).
+
+## Area library
+
+**Open Area Library** (`src/area-library-view.ts`) is the library lens: the
+same `collectGalaxyData` as the galaxy and city, as a small radial library
+(not the books room, which is **Library**). Layout is in `src/area-library.ts`
+(no `obsidian` import, checked by `npm test`); it reads the area tree through
+`areaTree` in `src/area-city.ts`, shared with the city, so both lenses agree
+on roots, synthetic Days, archived and area-less notes and gravity order.
+
+- **A hub with one arm per wing.** Top-level areas in `priority` order, then
+  Days, **Archive** (archived areas) and **Unfiled** (no known area), are corridors (`CORRIDOR`, `ARM_W` with the cases) evenly spaced
+  around a round hub; the first slot, at +z, is the entrance with the door
+  (`ENTRY_L`). The hub grows to fit the openings (`HUB_MIN`, `PIER`). An
+  arm is as long as its shelving (`ARM_MIN` at least), so from above the arm
+  lengths show each area's size.
+- **The hub holds a desk and a lectern.** The rest of `Brain/` stands in a
+  tilted bamboo rack (`RACK_TILT`) on a small desk (`DESK_X`, as wide as the
+  rack needs plus `DESK_PAD`); a pulled rack book straightens up. Beside it
+  the North Star is a lectern (`LECTERN_X`) holding an open book: the start
+  of the note (`collectAreaLibraryData` reads it as `northText`), markdown
+  stripped (`plainText`) and set across two pages (`openPages`, `PAGE_FONT`);
+  whatever doesn't fit is cut. Clicking the lectern opens the note.
+- **Sections are second-level areas**, a wing's own notes first. Each is
+  exactly as wide as its books (`ROWS` shelves, `BOOK_SLOT` per book plus a
+  `DIVIDER`), so only its top shelf can be part-empty; sections go to
+  whichever wall of the arm is shorter, so the first ones sit by the hub.
+  **Third-level areas and below** run on inside their section, each starting
+  with a tag that starts at its first book and stops short of the next tag
+  on that shelf (`TAG_W` at most). Projects are shelved like any other note.
+- **Height is gravity**: a section fills its bottom shelf first, then upward,
+  in the city's order (backlinks, then words). Books are seeded sizes
+  (`bookSize`), thicker with words. Each book's colour is its area colour
+  with seeded hue, saturation and lightness shifts, and `CLOTH_SHARE` of
+  them are plain cloth bindings (`CLOTH`). Spines carry the note's title,
+  painted once into one atlas (`spineAtlas`, a `CELL_W` × `CELL_H` cell per
+  book) that the spine face samples through a per-instance `aCell` offset,
+  in one of four seeded styles (plain, gold bands, ink bands, title label).
+
+The view opens on an **overview** (`overview`, roof off, `OVERVIEW_FIT`)
+that orbits and zooms; wing names are sprites above the arms. WASD or the
+arrows fly you down to the door (`eye`), where drag looks and WASD walks
+(`walk.inside`: the hub and corridors, around the desk); H or Esc flies back
+up. Clicking a book anywhere pulls it out with a caption and flies to it,
+J/K/H/L, arrows or the wheel step along shelf order, Enter or a second click
+opens it, ⌘-click opens in the background, Esc backs out. The headset page is
+`/obsidian-dynamic-widget/area-library` (`src/area-library-web.ts`,
+`area-library/data` authed), life-size from the door like the rooms; the
+screenshot is generated from the overview (`shootRooms`).
+
+Not built yet: patrons (relationships) in a card catalogue, cross-reference
+threads for overlaps, the daybook desk.
 
 ## Record room
 

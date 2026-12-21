@@ -1,5 +1,5 @@
 import type { Events, Plugin } from "obsidian";
-import { collectGalaxyData, galaxyNote } from "./area-galaxy-data";
+import { collectAreaLibraryData, collectGalaxyData, galaxyNote } from "./area-galaxy-data";
 import { openNotePath } from "./area-galaxy-view";
 import { POSTER_PREFIX } from "./collections";
 import type { Collections } from "./collections-data";
@@ -85,6 +85,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
   const videos = `/${plugin.manifest.id}/videos`;
   const library = `/${plugin.manifest.id}/library`;
   const city = `/${plugin.manifest.id}/city`;
+  const areaLibrary = `/${plugin.manifest.id}/area-library`;
   let api: RestApi | null = null;
   let active: string | null = null;
   const track = () => {
@@ -105,6 +106,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
       { route: videos, title: "Video Store" },
       { route: library, title: "Library" },
       { route: city, title: "City" },
+      { route: areaLibrary, title: "Area Library" },
     ];
     api.addPublicRoute(home).get((_req, res) => res.type("html").send(homePage(views)));
     for (const { route, title } of views) {
@@ -162,6 +164,7 @@ export function registerGalaxyRoutes(plugin: Plugin, covers: CoverCache, collect
     );
     api.addRoute(`${base}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
     api.addRoute(`${city}/data`).get((_req, res) => res.json(collectGalaxyData(plugin.app)));
+    api.addRoute(`${areaLibrary}/data`).get(async (_req, res) => res.json(await collectAreaLibraryData(plugin.app)));
   };
 
   plugin.app.workspace.onLayoutReady(() => {

@@ -139,7 +139,7 @@ function cells(cols: number, rows: number): { cx: number; cz: number }[] {
   return all.sort((a, b) => Math.hypot(a.cx - mx, a.cz - mz) - Math.hypot(b.cx - mx, b.cz - mz) || a.cz - b.cz || a.cx - b.cx);
 }
 
-export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): City {
+export function areaTree(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[], archivedRoot = HISTORIC, looseRoot = PERMIT_OFFICE) {
   const givenNames = new Set(givenAreas.map((a) => a.name));
   const isLooseDay = (n: GalaxyNote) => n.kind === "day" && n.anchor === null && !n.areas.some((a) => givenNames.has(a));
   const dayNotes = givenNotes.filter(isLooseDay);
@@ -175,7 +175,7 @@ export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): 
     if (note.anchor !== null && parentOf.has(note.anchor) && !isArchived(note.anchor)) return note.anchor;
     const known = [...new Set(note.areas)].filter((a) => parentOf.has(a));
     const live = known.find((a) => !isArchived(a));
-    return live ?? (known.length ? HISTORIC : PERMIT_OFFICE);
+    return live ?? (known.length ? archivedRoot : looseRoot);
   };
   const mixedOf = (note: GalaxyNote, root: string): string | null => {
     const other = note.areas.filter((a) => parentOf.has(a) && !isArchived(a)).map(rootOf).find((r) => r !== root);
@@ -204,13 +204,9 @@ export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): 
     (priorityOf.get(a) ?? Number.POSITIVE_INFINITY) - (priorityOf.get(b) ?? Number.POSITIVE_INFINITY) || a.localeCompare(b);
   const roots = (children.get(null) ?? []).sort(byPriority);
   for (const r of roots) count(r);
-  const outskirts = [HISTORIC, PERMIT_OFFICE].filter((n) => byArea.has(n));
+  const outskirts = [archivedRoot, looseRoot].filter((n) => byArea.has(n));
   for (const n of outskirts) subtree.set(n, byArea.get(n)?.length ?? 0);
   const weight = (name: string) => subtree.get(name) ?? 0;
-
-  const lots: Lot[] = [];
-  const districts: District[] = [];
-  const blocks: Block[] = [];
 
   const sortKey = (note: GalaxyNote, anchor: string): [number, number, number, number] => {
     const tie = hashSeed(note.id);
@@ -228,6 +224,19 @@ export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): 
     for (let i = 0; i < 4; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
     return 0;
   };
+
+  const isCalendar = (name: string) => name === DAYS || parentOf.get(name) === DAYS;
+  const childOrder = (parent: string) => (a: string, b: string) =>
+    isCalendar(parent) ? b.localeCompare(a) : weight(b) - weight(a) || a.localeCompare(b);
+  const depthOf = (name: string) => (name === archivedRoot || name === looseRoot ? 0 : lineage(name).length - 1);
+  return { notes, parentOf, lineage, rootOf, isArchived, primaryOf, mixedOf, byArea, children, roots, outskirts, weight, compare, isCalendar, childOrder, depthOf };
+}
+
+export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): City {
+  const { notes, parentOf, mixedOf, byArea, children, roots, outskirts, compare, childOrder, depthOf } = areaTree(givenAreas, givenNotes);
+  const lots: Lot[] = [];
+  const districts: District[] = [];
+  const blocks: Block[] = [];
 
   const block = (area: string, root: string, archived: boolean, chunk: GalaxyNote[]): Item => {
     const cols = Math.min(BLOCK_COLS, chunk.length);
@@ -270,10 +279,6 @@ export function layoutCity(givenAreas: GalaxyArea[], givenNotes: GalaxyNote[]): 
     const chunks = Array.from({ length: Math.ceil(own.length / size) }, (_, i) => own.slice(i * size, (i + 1) * size));
     return group(chunks.map((c) => block(area, root, archived, c)), STREET, 0);
   };
-  const isCalendar = (name: string) => name === DAYS || parentOf.get(name) === DAYS;
-  const childOrder = (parent: string) => (a: string, b: string) =>
-    isCalendar(parent) ? b.localeCompare(a) : weight(b) - weight(a) || a.localeCompare(b);
-  const depthOf = (name: string) => (name === HISTORIC || name === PERMIT_OFFICE ? 0 : lineage(name).length - 1);
   const district = (name: string, root: string, archived: boolean): Item | null => {
     const depth = depthOf(name);
     const kids = [...(children.get(name) ?? [])].sort(childOrder(name));
