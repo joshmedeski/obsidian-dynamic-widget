@@ -22,7 +22,20 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
 - Run `npm run build` before committing (it includes `npm run check`). CI runs the same chain.
-- The only automated check is `npm test`, for `src/area-graph.ts`, `src/area-galaxy.ts` and `src/month-grid.ts`. Verify everything else by hand in Obsidian — see `CONTRIBUTING.md`.
+- `npm test` checks layout math only. Anything visual gets verified in the running Obsidian — see below.
+
+## Verify visual changes yourself
+
+Never say a visual change is done from reading code. You can see Obsidian; look at it before reporting back.
+
+1. Reload: `obsidian plugin:reload id=obsidian-dynamic-widget` (the `dev` watcher must be running, or run `npm run build` first).
+2. Open the affected view: `obsidian command id=obsidian-dynamic-widget:<command>` (`obsidian commands | grep dynamic-widget` lists them, e.g. `open-record-room-view`, `open-area-galaxy-view`).
+3. Screenshot: `obsidian dev:screenshot path=/tmp/dw-verify/<name>.png`, then Read the image. For rooms and the galaxy, also read the generated start-pose shot in `build/.cache/shots/<view>.jpg` (refreshed on every reload, or run `regenerate-room-screenshots`).
+4. Check `obsidian dev:errors` and `obsidian dev:console` for anything new.
+5. If something is clipped, overlapping, off-colour, mis-positioned, or erroring, fix it and repeat. Only hand back once the screenshot matches what was asked for.
+6. Report with the screenshot paths so I can open the same images, plus anything you couldn't verify from a screenshot (motion, VR, gamepad).
+
+When I paste a screenshot with little or no text, reproduce it the same way before guessing at a fix.
 
 ## Layout
 
