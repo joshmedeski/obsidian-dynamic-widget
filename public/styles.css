@@ -1734,3 +1734,47 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .reminder-list {
   color: var(--text-faint);
 }
+
+.dw-config-toggle,
+.dw-config-reset {
+  margin-top: var(--size-4-3);
+  font-size: var(--font-ui-smaller);
+}
+
+.dw-config-missing {
+  color: var(--text-error);
+}
+
+.dw-list-item.is-custom .dw-list-meta {
+  color: var(--text-accent);
+}
+
+.dw-config-list .dw-list-item {
+  cursor: grab;
+  padding-right: var(--size-4-8);
+}
+
+.dw-config-list .dw-list-item.is-dragging {
+  opacity: 0.4;
+}
+
+.dw-config-list .dw-list-item.is-drop-target {
+  box-shadow: inset 0 2px 0 var(--interactive-accent);
+}
+
+.dw-config-hide {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.dw-config-list .dw-list-item:hover .dw-config-hide,
+.dw-config-list .dw-list-item:focus-within .dw-config-hide {
+  opacity: 1;
+}
+
+.dw-list-item.is-hidden-role {
+  opacity: 0.6;
+}

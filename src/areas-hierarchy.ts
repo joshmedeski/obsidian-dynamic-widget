@@ -1,5 +1,5 @@
 import type { App, TFile } from "obsidian";
-import { normalizeAreasFrontmatter, simplifyWikiLink } from "./utils";
+import { normalizeAreasFrontmatter, simplifyWikiLink, inFolder } from "./utils";
 
 export interface AreaNode {
   file: TFile;
@@ -10,7 +10,7 @@ export interface AreaNode {
 export function getTopLevelAreas(app: App): TFile[] {
   const areaFiles = app.vault.getFiles().filter(
     (f) =>
-      f.path.startsWith("Areas/") &&
+      inFolder(f.path, "areas") &&
       f.extension === "md" &&
       f.path.split("/").length === 2,
   );
@@ -42,7 +42,7 @@ export function getChildAreas(app: App, parentName: string): TFile[] {
     .getFiles()
     .filter((f: TFile) => {
       if (
-        !f.path.startsWith("Areas/") ||
+        !inFolder(f.path, "areas") ||
         f.extension !== "md" ||
         f.path.split("/").length !== 2
       )
@@ -126,7 +126,7 @@ export function getAllAreaFiles(app: App): TFile[] {
     .getFiles()
     .filter(
       (f) =>
-        f.path.startsWith("Areas/") &&
+        inFolder(f.path, "areas") &&
         f.extension === "md" &&
         f.path.split("/").length === 2,
     )

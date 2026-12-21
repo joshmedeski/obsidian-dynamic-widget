@@ -25,10 +25,12 @@ import {
   SomedayMaybeView,
   VIEW_TYPE_SOMEDAY_MAYBE,
 } from './someday-maybe-view';
-import { dayFileNameRegex, FOLDER_ICONS, formatDayNoteTitle, isFilePrivate, noteBullet } from './utils';
+import { dayFileNameRegex, DEFAULT_FOLDERS, DEFAULT_ORDER, ORDER, FOLDER_ICONS, FOLDERS, type FolderRole, ROLES, roleOfFolder, formatDayNoteTitle, isFilePrivate, noteBullet, inFolder } from './utils';
 
 interface PluginData {
   privateMode: boolean;
+  folders?: Partial<Record<FolderRole, string>>;
+  order?: FolderRole[];
 }
 
 const DEFAULT_DATA: PluginData = { privateMode: false };
@@ -41,6 +43,8 @@ export default class DynamicWidgetPlugin extends Plugin {
   async onload() {
     const data = (await this.loadData()) as PluginData | null;
     this.privateMode = data?.privateMode ?? DEFAULT_DATA.privateMode;
+    Object.assign(FOLDERS, data?.folders);
+    if (data?.order) ORDER.splice(0, ORDER.length, ...data.order.filter((role) => ROLES.includes(role)));
 
     this.editorFooter.attach(this);
 
@@ -162,7 +166,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       id: 'open-inbox-triage-view',
       name: 'Open Inbox Triage',
       callback: () => {
-        this.activateFolderTriageView('Inbox');
+        this.activateFolderTriageView(FOLDERS.inbox);
       },
     });
 
@@ -216,7 +220,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       callback: () => {
         const notes = this.app.vault
           .getMarkdownFiles()
-          .filter((f) => f.path.startsWith('Projects/Someday Maybe/'));
+          .filter((f) => inFolder(f.path, "someday"));
         if (notes.length === 0) return;
         const note = notes[Math.floor(Math.random() * notes.length)];
         void this.app.workspace.getLeaf(false).openFile(note);
@@ -238,11 +242,23 @@ export default class DynamicWidgetPlugin extends Plugin {
   }
 
   async savePluginData(): Promise<void> {
-    await this.saveData({ privateMode: this.privateMode } satisfies PluginData);
+    const folders = Object.fromEntries(
+      ROLES.filter((role) => FOLDERS[role] !== DEFAULT_FOLDERS[role]).map((role) => [role, FOLDERS[role]]),
+    );
+    const order = ORDER.join() === DEFAULT_ORDER.join() ? undefined : [...ORDER];
+    await this.saveData({ privateMode: this.privateMode, folders, order } satisfies PluginData);
+  }
+
+  async setLayout({ folders, order }: { folders?: Partial<Record<FolderRole, string>>; order?: FolderRole[] }): Promise<void> {
+    if (folders) Object.assign(FOLDERS, folders);
+    if (order) ORDER.splice(0, ORDER.length, ...order);
+    await this.savePluginData();
+    this.renderNoteTitles();
+    this.refreshViews();
   }
 
   private isFilePrivateCheck(file: TFile): boolean {
-    return file.path.startsWith('Relationships/') || isFilePrivate(this.app, file);
+    return inFolder(file.path, "relationships") || isFilePrivate(this.app, file);
   }
 
   private async togglePrivateMode(): Promise<void> {
@@ -276,7 +292,10 @@ export default class DynamicWidgetPlugin extends Plugin {
       }
     }
 
-    // Re-render widget view
+    this.refreshViews();
+  }
+
+  private refreshViews(): void {
     const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_DYNAMIC_WIDGET);
     for (const leaf of leaves) {
       const view = leaf.view as DynamicWidgetView;
@@ -431,7 +450,8 @@ export default class DynamicWidgetPlugin extends Plugin {
       const headerTitleEl = view.containerEl.querySelector<HTMLElement>('.view-header-title');
       const folders = file?.parent?.path.split('/') ?? [];
       breadcrumbEls.forEach((el, i) => {
-        const icon = FOLDER_ICONS[folders.slice(0, i + 1).join('/')];
+        const role = roleOfFolder(folders.slice(0, i + 1).join('/'));
+        const icon = role && FOLDER_ICONS[role];
         if (clear || !icon) el.removeAttribute('data-note-icon');
         else el.setAttribute('data-note-icon', icon);
       });
@@ -462,7 +482,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       headerTitleEl?.setAttribute('data-note-icon', icon);
       tabTitleEl?.setText(`${icon} ${title}`);
 
-      if (inlineTitleEl && file.parent?.path === 'Areas') {
+      if (inlineTitleEl && file.parent?.path === FOLDERS.areas) {
         const node = findAreaNode(this.app, file.basename) ?? { file, priority: null, children: [] };
         const countsEl = createDiv('area-note-counts');
         renderCounts(countsEl, folderCounter(this.app)(node));

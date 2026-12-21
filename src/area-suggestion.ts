@@ -2,6 +2,7 @@ import type { App, TFile } from "obsidian";
 import { ancestors, decide } from "./classify/engine";
 import { KeywordStrategy } from "./classify/keyword";
 import type { Candidate, Decision } from "./classify/types";
+import { FOLDERS, inFolder } from "./utils";
 
 export interface AreaChoice {
   area: string;
@@ -42,12 +43,9 @@ export function confidenceOf(score: number): Confidence {
   return "low";
 }
 
-const AREAS_FOLDER = "Areas";
 const FALLBACK_AREA = "Inbox";
 const SKIP_DIRS = new Set([
-  AREAS_FOLDER,
   "Assets",
-  "Days",
   ".git",
   ".trash",
   ".claude",
@@ -83,6 +81,7 @@ export async function classifyVault(app: App): Promise<AreaSuggestion[]> {
 function isClassifiable(file: TFile): boolean {
   const parts = file.path.split("/");
   if (parts.some((part) => part.startsWith("."))) return false;
+  if (inFolder(file.path, "areas") || inFolder(file.path, "days")) return false;
   return !parts.slice(0, -1).some((part) => SKIP_DIRS.has(part));
 }
 
@@ -122,7 +121,7 @@ function render(decision: Decision): string[] {
 export function loadAreas(app: App): Candidate[] {
   return app.vault
     .getMarkdownFiles()
-    .filter((file) => file.parent?.path === AREAS_FOLDER)
+    .filter((file) => file.parent?.path === FOLDERS.areas)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     .map((file) => {
       const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;

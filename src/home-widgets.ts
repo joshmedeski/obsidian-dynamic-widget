@@ -22,6 +22,10 @@ import {
   redactText,
   resolveCoverFile,
   simplifyWikiLink,
+  FOLDERS,
+  inFolder,
+  areaNotePath,
+  dayNotePath
 } from "./utils";
 import { noteCover, noteRow } from "./note-row";
 import { fetchReminders, groupByArea, renderReminderRows } from "./reminders";
@@ -115,7 +119,7 @@ function links(value: unknown): string[] {
 function isPrivate(ctx: WidgetContext, file: TFile): boolean {
   return (
     ctx.plugin.privateMode &&
-    (file.path.startsWith("Relationships/") || isFilePrivate(ctx.app, file))
+    (inFolder(file.path, "relationships") || isFilePrivate(ctx.app, file))
   );
 }
 
@@ -130,17 +134,17 @@ export function mediaType(app: App, file: TFile): string | null {
 }
 
 function activeMedia(app: App): { file: TFile; type: string }[] {
-  return filesIn(app, "Projects/Active")
+  return filesIn(app, FOLDERS.active)
     .map((file) => ({ file, type: mediaType(app, file) }))
     .filter((m): m is { file: TFile; type: string } => m.type !== null);
 }
 
 export function activeProjects(app: App): TFile[] {
-  return filesIn(app, "Projects/Active").filter((f) => !mediaType(app, f));
+  return filesIn(app, FOLDERS.active).filter((f) => !mediaType(app, f));
 }
 
 function areaFile(app: App, name: string): TFile | null {
-  return app.vault.getFileByPath(`Areas/${name}.md`);
+  return app.vault.getFileByPath(areaNotePath(name));
 }
 
 function firstArea(app: App, file: TFile): string | undefined {
@@ -236,7 +240,7 @@ function lineCount(app: App, file: TFile): number {
 }
 
 function todayNote(app: App): TFile | null {
-  return app.vault.getFileByPath(`Days/${isoDay(new Date())}.md`);
+  return app.vault.getFileByPath(dayNotePath(isoDay(new Date())));
 }
 
 function commandsOf(app: App): { executeCommandById(id: string): boolean } {
@@ -265,7 +269,7 @@ function seededShuffle<T>(items: T[], seed: string): T[] {
 
 const projects: HomeWidget = {
   id: "projects",
-  title: `${FOLDER_ICONS["Projects/Active"]} Active Projects`,
+  title: `${FOLDER_ICONS.active} Active Projects`,
   count: (app) => activeProjects(app).length,
   column: "main",
   render: (el, ctx) => renderProjects(el, ctx, activeProjects(ctx.app)),
@@ -315,7 +319,7 @@ export async function renderToday(
   const ul = el.createEl("ul", { cls: "home-timeline" });
 
   if (events === null) {
-    const notes = filesIn(app, "Events").filter((f) =>
+    const notes = filesIn(app, FOLDERS.events).filter((f) =>
       isSameLocalDay(eventNoteWhen(app, f).date, now),
     );
     if (notes.length === 0) {
@@ -384,11 +388,11 @@ export async function renderToday(
 
 const waiting: HomeWidget = {
   id: "waiting",
-  title: `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For`,
-  count: (app) => filesIn(app, "Projects/Waiting For").length,
+  title: `${FOLDER_ICONS.waiting} Waiting For`,
+  count: (app) => filesIn(app, FOLDERS.waiting).length,
   column: "side",
   render(el, ctx) {
-    const files = filesIn(ctx.app, "Projects/Waiting For").sort((a, b) => b.stat.mtime - a.stat.mtime);
+    const files = filesIn(ctx.app, FOLDERS.waiting).sort((a, b) => b.stat.mtime - a.stat.mtime);
     if (files.length === 0) {
       el.createEl("p", { text: "Nothing pending.", cls: "home-widget-empty" });
       return;
@@ -404,19 +408,19 @@ const waiting: HomeWidget = {
 
 const inbox: HomeWidget = {
   id: "inbox",
-  title: `${FOLDER_ICONS.Inbox} Inbox`,
-  count: (app) => filesIn(app, "Inbox").length,
+  title: `${FOLDER_ICONS.inbox} Inbox`,
+  count: (app) => filesIn(app, FOLDERS.inbox).length,
   column: "side",
-  onTitleClick: (ctx) => void ctx.plugin.activateFolderTriageView("Inbox"),
+  onTitleClick: (ctx) => void ctx.plugin.activateFolderTriageView(FOLDERS.inbox),
   render(el, ctx) {
-    const files = filesIn(ctx.app, "Inbox").sort((a, b) => b.stat.ctime - a.stat.ctime);
+    const files = filesIn(ctx.app, FOLDERS.inbox).sort((a, b) => b.stat.ctime - a.stat.ctime);
     fileList(ctx, el, files, (file) => ago(file.stat.ctime), "Inbox zero. 🎉");
   },
 };
 
 export function renderRecent(el: HTMLElement, ctx: WidgetContext): void {
   const { app } = ctx;
-  const skip = (file: TFile) => file.path.startsWith("Days/");
+  const skip = (file: TFile) => inFolder(file.path, "days");
   const opened = app.workspace
     .getLastOpenFiles()
     .map((path) => app.vault.getFileByPath(path))
@@ -452,7 +456,7 @@ const recentEvents: HomeWidget = {
     const { app } = ctx;
     const now = Date.now();
     const since = now - RECENT_EVENT_DAYS * 86_400_000;
-    const files = filesIn(app, "Events")
+    const files = filesIn(app, FOLDERS.events)
       .map((file) => ({ file, ...eventNoteWhen(app, file) }))
       .filter((e) => e.date.getTime() <= now && e.date.getTime() >= since)
       .sort((a, b) => b.date.getTime() - a.date.getTime())
@@ -508,7 +512,7 @@ const wins: HomeWidget = {
   title: "🏆 Recent Wins",
   column: "side",
   render(el, ctx) {
-    const files = filesIn(ctx.app, "Archives")
+    const files = filesIn(ctx.app, FOLDERS.archives)
       .filter((f) => frontmatter(ctx.app, f).type === "project")
       .sort((a, b) => b.stat.mtime - a.stat.mtime);
     fileList(ctx, el, files, (file) => ago(file.stat.mtime), "Nothing archived yet.");
@@ -517,13 +521,13 @@ const wins: HomeWidget = {
 
 const rediscover: HomeWidget = {
   id: "rediscover",
-  title: `${FOLDER_ICONS["Projects/Someday Maybe"]} Rediscover`,
-  count: (app) => filesIn(app, "Projects/Someday Maybe").length,
+  title: `${FOLDER_ICONS.someday} Rediscover`,
+  count: (app) => filesIn(app, FOLDERS.someday).length,
   column: "main",
   onTitleClick: (ctx) => void ctx.plugin.activateSomedayMaybeView(),
   render(el, ctx) {
     const { app } = ctx;
-    const someday = filesIn(app, "Projects/Someday Maybe")
+    const someday = filesIn(app, FOLDERS.someday)
       .filter((f) => !isPrivate(ctx, f))
       .sort((a, b) => a.path.localeCompare(b.path));
 
@@ -595,7 +599,7 @@ const days: HomeWidget = {
   render(el, ctx) {
     const { app } = ctx;
     const byDay = new Map(
-      filesIn(app, "Days")
+      filesIn(app, FOLDERS.days)
         .filter((f) => dayFileNameRegex.test(f.basename))
         .map((f) => [f.basename, f]),
     );
@@ -628,10 +632,10 @@ const people: HomeWidget = {
     const { app } = ctx;
     const now = Date.now();
     const sources = [
-      ...filesIn(app, "Days")
+      ...filesIn(app, FOLDERS.days)
         .filter((f) => dayFileNameRegex.test(f.basename))
         .map((file) => ({ file, date: new Date(`${file.basename}T00:00`) })),
-      ...filesIn(app, "Events").map((file) => ({ file, date: eventNoteWhen(app, file).date })),
+      ...filesIn(app, FOLDERS.events).map((file) => ({ file, date: eventNoteWhen(app, file).date })),
     ]
       .filter((s) => s.date.getTime() <= now)
       .sort((a, b) => b.date.getTime() - a.date.getTime());
@@ -642,7 +646,7 @@ const people: HomeWidget = {
       const cache = app.metadataCache.getFileCache(file);
       for (const link of [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])].reverse()) {
         const target = app.metadataCache.getFirstLinkpathDest(link.link, file.path);
-        if (!target?.path.startsWith("Relationships/") || seen.has(target.path)) continue;
+        if (!target || !inFolder(target.path, "relationships") || seen.has(target.path)) continue;
         seen.add(target.path);
         recent.push(target);
       }
@@ -677,7 +681,7 @@ const listens: HomeWidget = {
   column: "main",
   render(el, ctx) {
     const { app } = ctx;
-    const dayNotes = filesIn(app, "Days")
+    const dayNotes = filesIn(app, FOLDERS.days)
       .filter((f) => dayFileNameRegex.test(f.basename))
       .sort((a, b) => b.basename.localeCompare(a.basename));
 

@@ -6,7 +6,7 @@ import {
   type TFile,
 } from "obsidian";
 import type DynamicWidgetPlugin from "./main";
-import { formatDate, isFilePrivate, normalizeAreasFrontmatter, redactText, simplifyWikiLink } from "./utils";
+import { formatDate, isFilePrivate, normalizeAreasFrontmatter, redactText, simplifyWikiLink, inFolder } from "./utils";
 
 export class EditorFooter {
   private footerEl: HTMLElement | null = null;
@@ -173,7 +173,7 @@ export class EditorFooter {
         this.plugin?.privateMode &&
         targetFile &&
         "stat" in targetFile &&
-        (targetFile.path.startsWith("Relationships/") || isFilePrivate(app, targetFile as TFile));
+        (inFolder(targetFile.path, "relationships") || isFilePrivate(app, targetFile as TFile));
 
       if (isPrivate) continue; // Don't render private cover cards at all
 
@@ -233,7 +233,7 @@ export class EditorFooter {
       cls: "editor-footer-meta",
     });
 
-    if (this.plugin?.privateMode && (file.path.startsWith("Relationships/") || isFilePrivate(this.plugin.app, file))) {
+    if (this.plugin?.privateMode && (inFolder(file.path, "relationships") || isFilePrivate(this.plugin.app, file))) {
       metaRow.createEl("span", { text: redactText("Created: Wed, Jan 1, 2025, 12:00am") });
       metaRow.classList.add("dynamic-widget-private");
       this.footerEl.appendChild(metaRow);

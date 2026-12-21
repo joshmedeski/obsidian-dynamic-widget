@@ -3,23 +3,75 @@ import { type App, parseFrontMatterAliases, TFile, type WorkspaceLeaf } from "ob
 /** Bullet shown for a list item whose note has no `icon` frontmatter. */
 export const DEFAULT_BULLET = "\u23FA\uFE0F";
 
-export const FOLDER_ICONS: Record<string, string> = {
-  Inbox: "📥",
-  Areas: "🏠",
-  Goals: "🎯",
-  "Projects/Active": "✅",
-  "Projects/Waiting For": "⏳",
-  "Projects/Someday Maybe": "🔮",
-  Relationships: "👥",
-  Resources: "📚",
-  Archives: "🗄️",
-  Days: "📅",
-  Events: "📅",
-};
+export const FOLDER_ROLES = {
+  inbox: { label: "Inbox", icon: "📥", folder: "Inbox" },
+  active: { label: "Active Projects", icon: "✅", folder: "Projects/Active" },
+  waiting: { label: "Waiting For", icon: "⏳", folder: "Projects/Waiting For" },
+  someday: { label: "Someday Maybe", icon: "🔮", folder: "Projects/Someday Maybe" },
+  areas: { label: "Areas", icon: "🏠", folder: "Areas" },
+  goals: { label: "Goals", icon: "🎯", folder: "Goals" },
+  relationships: { label: "Relationships", icon: "👥", folder: "Relationships" },
+  events: { label: "Events", icon: "📅", folder: "Events" },
+  days: { label: "Days", icon: "📅", folder: "Days" },
+  resources: { label: "Resources", icon: "📚", folder: "Resources" },
+  archives: { label: "Archives", icon: "🗄️", folder: "Archives" },
+} as const;
+
+export type FolderRole = keyof typeof FOLDER_ROLES;
+
+export const ROLES = Object.keys(FOLDER_ROLES) as FolderRole[];
+
+export const DEFAULT_FOLDERS = Object.fromEntries(
+  ROLES.map((role) => [role, FOLDER_ROLES[role].folder]),
+) as Record<FolderRole, string>;
+
+export const FOLDERS: Record<FolderRole, string> = { ...DEFAULT_FOLDERS };
+
+export const DEFAULT_ORDER: FolderRole[] = [...ROLES];
+
+export const ORDER: FolderRole[] = [...DEFAULT_ORDER];
+
+export function isShown(role: FolderRole): boolean {
+  return ORDER.includes(role);
+}
+
+export function moveRole(order: FolderRole[], role: FolderRole, target: FolderRole): FolderRole[] {
+  const rest = order.filter((r) => r !== role);
+  rest.splice(order.indexOf(target), 0, role);
+  return rest;
+}
+
+export const FOLDER_ICONS = Object.fromEntries(
+  ROLES.map((role) => [role, FOLDER_ROLES[role].icon]),
+) as Record<FolderRole, string>;
+
+export function folderTitle(role: FolderRole): string {
+  return `${FOLDER_ICONS[role]} ${FOLDER_ROLES[role].label}`;
+}
+
+export function inFolder(path: string | undefined, role: FolderRole): boolean {
+  return path?.startsWith(`${FOLDERS[role]}/`) ?? false;
+}
+
+export function roleOfFolder(folder: string): FolderRole | undefined {
+  return ROLES.find((role) => FOLDERS[role] === folder);
+}
+
+export function roleOfPath(path: string): FolderRole | undefined {
+  return ROLES.find((role) => inFolder(path, role));
+}
+
+export function areaNotePath(name: string): string {
+  return `${FOLDERS.areas}/${name}.md`;
+}
+
+export function dayNotePath(isoDay: string): string {
+  return `${FOLDERS.days}/${isoDay}.md`;
+}
 
 function folderIcon(file: TFile): string | undefined {
-  const folder = Object.keys(FOLDER_ICONS).find((f) => file.path.startsWith(`${f}/`));
-  return folder ? FOLDER_ICONS[folder] : undefined;
+  const role = roleOfPath(file.path);
+  return role ? FOLDER_ICONS[role] : undefined;
 }
 
 /** Bullet for a calendar event that has not been captured as a note yet. */
@@ -111,7 +163,7 @@ export function normalizeAreasFrontmatter(
 
 export function resolveAreaFile(app: App, name: string): TFile | null {
   return (
-    app.vault.getFileByPath(`Areas/${name}.md`) ??
+    app.vault.getFileByPath(areaNotePath(name)) ??
     app.metadataCache.getFirstLinkpathDest(name, "")
   );
 }
@@ -142,7 +194,7 @@ export function noteBullet(
 
 export function noteDisplayName(app: App, file: TFile): string {
   const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-  if (file.path.startsWith("Relationships/")) {
+  if (inFolder(file.path, "relationships")) {
     const alias = parseFrontMatterAliases(frontmatter ?? null)?.[0];
     if (alias) return alias;
   }
@@ -157,7 +209,7 @@ export function isFilePrivate(app: App, file: TFile): boolean {
   if (!areas?.length) return false;
   for (const area of areas) {
     const areaName = simplifyWikiLink(area);
-    const areaFile = app.vault.getAbstractFileByPath(`Areas/${areaName}.md`);
+    const areaFile = app.vault.getAbstractFileByPath(areaNotePath(areaName));
     if (!(areaFile instanceof TFile)) continue;
     const areaMeta = app.metadataCache.getFileCache(areaFile);
     if (areaMeta?.frontmatter?.private === true) return true;

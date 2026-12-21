@@ -6,11 +6,12 @@ import {
   redactText,
   resolveAreaFile,
   simplifyWikiLink,
+  inFolder
 } from "./utils";
 
 function lineage(app: App, area: string): string[] {
   const file = resolveAreaFile(app, area);
-  if (!file || file.path.startsWith("Areas/")) return [area, ...getAreaAncestors(app, area)];
+  if (!file || inFolder(file.path, "areas")) return [area, ...getAreaAncestors(app, area)];
   const parent = noteAreas(app, file)[0];
   return parent ? [area, parent, ...getAreaAncestors(app, parent)] : [area];
 }
@@ -19,7 +20,7 @@ function isAreaPrivate(app: App, area: string, privateMode: boolean): boolean {
   if (!privateMode) return false;
   return lineage(app, area).some((name) => {
     const file = resolveAreaFile(app, name);
-    return file ? file.path.startsWith("Relationships/") || isFilePrivate(app, file) : false;
+    return file ? inFolder(file.path, "relationships") || isFilePrivate(app, file) : false;
   });
 }
 

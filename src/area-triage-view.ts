@@ -22,12 +22,12 @@ import {
   noteBullet,
   normalizeAreasFrontmatter,
   simplifyWikiLink,
+  inFolder,
 } from "./utils";
 
 export const VIEW_TYPE_AREA_TRIAGE = "area-triage-view";
 
 const DAY_FILE_NAME = /^\d{4}-\d{2}-\d{2}$/;
-const EXCLUDED_PREFIXES = ["Areas/", "Days/"];
 const ALL_FOLDERS = "__all__";
 
 type Status = "pending" | "applied" | "skipped";
@@ -95,7 +95,7 @@ export class AreaTriageView extends ItemView {
     return this.app.vault
       .getMarkdownFiles()
       .filter((file) => {
-        if (EXCLUDED_PREFIXES.some((p) => file.path.startsWith(p))) {
+        if (inFolder(file.path, "areas") || inFolder(file.path, "days")) {
           return false;
         }
         if (DAY_FILE_NAME.test(file.basename)) return false;

@@ -21,7 +21,7 @@ import {
   stripEventDateSuffix,
   toLocalIsoDate,
 } from "./calendar-events";
-import { FolderTriageView } from "./folder-triage-view";
+import { FolderTriageView, openFolderPicker } from "./folder-triage-view";
 import { AreasView } from "./areas-view";
 import { HomeView, VIEW_TYPE_HOME } from "./home-view";
 import { VIEW_TYPE_CALENDAR_MONTH } from "./calendar-month-view";
@@ -37,7 +37,18 @@ import {
   isEventNote,
   isFilePrivate,
   dayFileNameRegex,
+  DEFAULT_FOLDERS,
+  DEFAULT_ORDER,
   FOLDER_ICONS,
+  FOLDER_ROLES,
+  FOLDERS,
+  type FolderRole,
+  folderTitle,
+  isShown,
+  moveRole,
+  ORDER,
+  ROLES,
+  inFolder,
   formatDayNoteTitle,
   isSameLocalDay,
   noteBullet,
@@ -51,6 +62,7 @@ import {
   resolveCoverFile,
   simplifyWikiLink,
   computeRelativeDateGroups,
+  areaNotePath
 } from "./utils";
 import { noteCover, noteRow } from "./note-row";
 import { dueOnDay, type Reminder } from "./reminder-list";
@@ -89,96 +101,32 @@ type FolderWithTitle = {
   exclude?: (app: App, file: TFile) => boolean;
 };
 
-/** Inbox minus the event notes, which the Events section renders instead. */
-const INBOX_FOLDER: FolderWithTitle = {
-  folder: "Inbox",
-  title: `${FOLDER_ICONS.Inbox} Inbox`,
-  exclude: isEventNote,
+const relativeDate: TimeGroup = { compareRule: "relative-date" };
+
+const SECTION_OPTIONS: Partial<Record<FolderRole, Partial<FolderWithTitle>>> = {
+  inbox: { exclude: isEventNote },
+  relationships: { layout: "grid" },
+  someday: { timeGroup: relativeDate },
+  archives: { timeGroup: relativeDate, exclude: isEventNote },
+  days: { timeGroup: { compareRule: "day-heatmap" } },
 };
 
-/**
- * Captured events and meetings. Matched on frontmatter rather than folder,
- * because they are spread across Events/, Inbox/ and -- overwhelmingly, since
- * a past meeting gets filed away -- Archives/. Their date is what makes them
- * findable, so they read better in one dated section than scattered by folder.
- */
-const EVENT_NOTES_FOLDER: FolderWithTitle = {
-  folder: "",
-  title: `${FOLDER_ICONS.Events} Events`,
-  layout: "events",
-  match: isEventNote,
-};
+function section(role: FolderRole): FolderWithTitle {
+  if (role === "events") {
+    return { folder: "", title: folderTitle("events"), layout: "events", match: isEventNote };
+  }
+  return { folder: `${FOLDERS[role]}/`, title: folderTitle(role), ...SECTION_OPTIONS[role] };
+}
 
-/** Archives minus the event notes, which the Events section renders instead. */
-const ARCHIVES_FOLDER: FolderWithTitle = {
-  folder: "Archives",
-  title: `${FOLDER_ICONS.Archives} Archives`,
-  timeGroup: { compareRule: "relative-date" },
-  exclude: isEventNote,
-};
+const sectionsExcept = (skip: FolderRole): FolderWithTitle[] =>
+  ORDER.filter((role) => role !== skip).map(section);
 
-const IS_AREA_FOLDERS: FolderWithTitle[] = [
-  { folder: "Areas", title: `${FOLDER_ICONS.Areas} Areas` },
-  INBOX_FOLDER,
-  { folder: "Goals", title: `${FOLDER_ICONS.Goals} Goals` },
-  { folder: "Projects/Active", title: `${FOLDER_ICONS["Projects/Active"]} Active Projects` },
-  { folder: "Projects/Waiting For", title: `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For` },
-  { folder: "Relationships", title: `${FOLDER_ICONS.Relationships} Relationships`, layout: "grid" },
-  EVENT_NOTES_FOLDER,
-  { folder: "Resources", title: `${FOLDER_ICONS.Resources} Resources` },
-  {
-    folder: "Projects/Someday Maybe",
-    title: `${FOLDER_ICONS["Projects/Someday Maybe"]} Someday Maybe`,
-    timeGroup: { compareRule: "relative-date" },
-  },
-  ARCHIVES_FOLDER,
-];
+const areaSections = () => sectionsExcept("days");
 
-const HAS_AREAS_FOLDERS: FolderWithTitle[] = [
-  { folder: "Areas", title: `${FOLDER_ICONS.Areas} Areas` },
-  INBOX_FOLDER,
-  { folder: "Goals", title: `${FOLDER_ICONS.Goals} Goals` },
-  { folder: "Projects/Active", title: `${FOLDER_ICONS["Projects/Active"]} Active Projects` },
-  { folder: "Projects/Waiting For", title: `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For` },
-  { folder: "Relationships", title: `${FOLDER_ICONS.Relationships} Relationships`, layout: "grid" },
-  EVENT_NOTES_FOLDER,
-  { folder: "Resources", title: `${FOLDER_ICONS.Resources} Resources` },
-  {
-    folder: "Projects/Someday Maybe",
-    title: `${FOLDER_ICONS["Projects/Someday Maybe"]} Someday Maybe`,
-    timeGroup: { compareRule: "relative-date" },
-  },
-  ARCHIVES_FOLDER,
-];
+const relationshipSections = () => sectionsExcept("relationships");
 
-const IS_DAILY_FOLDERS: FolderWithTitle[] = [
-  { ...INBOX_FOLDER, timeGroup: { compareRule: "relative-date" } },
-];
-
-const RELATIONSHIP_FOLDERS: FolderWithTitle[] = [
-  INBOX_FOLDER,
-  { folder: "Projects/Active", title: `${FOLDER_ICONS["Projects/Active"]} Active Projects` },
-  { folder: "Projects/Waiting For", title: `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For` },
-  {
-    folder: "Projects/Someday Maybe",
-    title: `${FOLDER_ICONS["Projects/Someday Maybe"]} Someday Maybe`,
-    timeGroup: { compareRule: "relative-date" },
-  },
-  EVENT_NOTES_FOLDER,
-  {
-    folder: "Days",
-    title: `${FOLDER_ICONS.Days} Days`,
-    timeGroup: { compareRule: "day-heatmap" },
-  },
-  { folder: "Goals", title: `${FOLDER_ICONS.Goals} Goals` },
-  { folder: "Areas", title: `${FOLDER_ICONS.Areas} Areas` },
-  { folder: "Resources", title: `${FOLDER_ICONS.Resources} Resources` },
-  ARCHIVES_FOLDER,
-];
-
-const NO_ACTIVE_FILE: FolderWithTitle[] = [
-  { ...INBOX_FOLDER, timeGroup: { compareRule: "relative-date" } },
-];
+const dailySections = (): FolderWithTitle[] =>
+  isShown("inbox") ? [{ ...section("inbox"), timeGroup: relativeDate }] : [];
 
 type FilesByFolder = { folder: FolderWithTitle; files: TFile[] }[];
 
@@ -186,6 +134,7 @@ export class DynamicWidgetView extends ItemView {
   contentEl: HTMLElement = document.createElement("div");
   private plugin: DynamicWidgetPlugin;
   private suggestionCache = new Map<string, AreaSuggestion>();
+  private configuring = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: DynamicWidgetPlugin) {
     super(leaf);
@@ -354,7 +303,7 @@ export class DynamicWidgetView extends ItemView {
     const suppressInteractivity =
       this.plugin.privateMode &&
       activeFile !== null &&
-      (activeFile.path.startsWith("Relationships/") ||
+      (inFolder(activeFile.path, "relationships") ||
         isFilePrivate(this.app, activeFile));
 
     const sectionEl = document.createElement("section");
@@ -496,7 +445,7 @@ export class DynamicWidgetView extends ItemView {
   private isNotePrivate(note: TFile): boolean {
     return (
       this.plugin.privateMode &&
-      (note.path.startsWith("Relationships/") || isFilePrivate(this.app, note))
+      (inFolder(note.path, "relationships") || isFilePrivate(this.app, note))
     );
   }
 
@@ -585,7 +534,7 @@ export class DynamicWidgetView extends ItemView {
   private deadlineLabel(note: TFile): string | undefined {
     const deadline =
       this.app.metadataCache.getFileCache(note)?.frontmatter?.deadline;
-    if (deadline == null || note.path.startsWith("Archives/")) return undefined;
+    if (deadline == null || inFolder(note.path, "archives")) return undefined;
     return formatRelativeDeadline(deadline) || undefined;
   }
 
@@ -965,7 +914,7 @@ export class DynamicWidgetView extends ItemView {
         }
         // Relationship view depends on backlinks from other files, so any
         // metadata change elsewhere can alter what should render.
-        if (activeFile.path.startsWith("Relationships/")) {
+        if (inFolder(activeFile.path, "relationships")) {
           this.updateContent();
         }
       }),
@@ -1026,10 +975,10 @@ export class DynamicWidgetView extends ItemView {
     if (!activeFile) {
       return "other";
     }
-    if (activeFile.path.startsWith("Areas/")) {
+    if (inFolder(activeFile.path, "areas")) {
       return "area";
     }
-    if (activeFile.path.startsWith("Relationships/")) {
+    if (inFolder(activeFile.path, "relationships")) {
       return "relationship";
     }
     const metadata = this.app.metadataCache.getFileCache(activeFile);
@@ -1120,7 +1069,7 @@ export class DynamicWidgetView extends ItemView {
 
     let areas: string[] = [];
 
-    if (activeFile.path.startsWith("Areas/")) {
+    if (inFolder(activeFile.path, "areas")) {
       areas = [activeFile.basename];
     } else {
       // Use areas frontmatter
@@ -1148,7 +1097,7 @@ export class DynamicWidgetView extends ItemView {
           (() => {
             const areaFile = this.app.vault
               .getFiles()
-              .find((f) => f.path === `Areas/${area}.md`);
+              .find((f) => f.path === areaNotePath(area));
             return areaFile ? isFilePrivate(this.app, areaFile) : false;
           })();
 
@@ -1166,7 +1115,7 @@ export class DynamicWidgetView extends ItemView {
       const uniqueFiles = Array.from(
         new Map(areasFiles.map((file) => [file.path, file])).values(),
       );
-      const folders = this.filesByFolders(uniqueFiles, IS_AREA_FOLDERS);
+      const folders = this.filesByFolders(uniqueFiles, areaSections());
       for (const folder of folders) {
         const areaSection = this.renderFolderSection(
           folder.folder,
@@ -1184,7 +1133,7 @@ export class DynamicWidgetView extends ItemView {
 
     let areas: string[] = [];
 
-    if (activeFile.path.startsWith("Areas/")) {
+    if (inFolder(activeFile.path, "areas")) {
       areas = [activeFile.basename];
     } else {
       // Use areas frontmatter
@@ -1207,14 +1156,14 @@ export class DynamicWidgetView extends ItemView {
 
       for (const area of areas) {
         const filesByArea = this.getFilesByArea(area).filter((file) => {
-          return !file.path.startsWith("Areas");
+          return !inFolder(file.path, "areas");
         });
         areasFiles.push(...filesByArea);
       }
       const uniqueFiles = Array.from(
         new Map(areasFiles.map((file) => [file.path, file])).values(),
       );
-      const folders = this.filesByFolders(uniqueFiles, HAS_AREAS_FOLDERS);
+      const folders = this.filesByFolders(uniqueFiles, areaSections());
       for (const folder of folders) {
         const areaSection = this.renderFolderSection(
           folder.folder,
@@ -1241,7 +1190,7 @@ export class DynamicWidgetView extends ItemView {
       }
     }
 
-    const folders = this.filesByFolders(backlinks, RELATIONSHIP_FOLDERS);
+    const folders = this.filesByFolders(backlinks, relationshipSections());
     for (const folder of folders) {
       const section = this.renderFolderSection(folder.folder, folder.files);
       if (section) {
@@ -1274,21 +1223,17 @@ export class DynamicWidgetView extends ItemView {
     const allFiles = this.app.vault.getFiles();
 
     // Inbox section
-    const folders = this.filesByFolders(allFiles, IS_DAILY_FOLDERS);
+    const folders = this.filesByFolders(allFiles, dailySections());
     for (const folder of folders) {
       const section = this.renderFolderSection(folder.folder, folder.files);
       this.contentEl.appendChild(section);
     }
 
     // Active Projects grouped by area priority
-    this.renderFolderByArea(allFiles, "Projects/Active/", `${FOLDER_ICONS["Projects/Active"]} Active Projects`);
+    this.renderFolderByArea(allFiles, "active");
 
     // Waiting For grouped by area priority
-    this.renderFolderByArea(
-      allFiles,
-      "Projects/Waiting For/",
-      `${FOLDER_ICONS["Projects/Waiting For"]} Waiting For`,
-    );
+    this.renderFolderByArea(allFiles, "waiting");
   }
 
   private renderRemindersSection(include: (reminder: Reminder) => boolean): void {
@@ -1368,18 +1313,15 @@ export class DynamicWidgetView extends ItemView {
     );
   }
 
-  private renderFolderByArea(
-    allFiles: TFile[],
-    folderPrefix: string,
-    title: string,
-  ): void {
+  private renderFolderByArea(allFiles: TFile[], role: FolderRole): void {
+    if (!isShown(role)) return;
     const projects = allFiles.filter(
-      (f) => f.path.startsWith(folderPrefix) && f.extension === "md" && !mediaType(this.app, f),
+      (f) => inFolder(f.path, role) && f.extension === "md" && !mediaType(this.app, f),
     );
     if (projects.length === 0) return;
 
     const sectionEl = document.createElement("section");
-    sectionEl.createEl("h3", { text: title });
+    sectionEl.createEl("h3", { text: folderTitle(role) });
 
     const hierarchy = getAreaHierarchy(this.app);
     const claimed = new Set<string>();
@@ -1578,7 +1520,111 @@ export class DynamicWidgetView extends ItemView {
       return;
     }
     this.contentEl.empty();
+    if (this.configuring) this.renderFolderConfig();
+    else this.renderContent();
+    this.renderConfigToggle();
+  }
 
+  private renderConfigToggle(): void {
+    const button = this.contentEl.createEl("button", {
+      text: this.configuring ? "Done" : "\u2699\uFE0F Folders",
+      cls: "dw-config-toggle",
+    });
+    button.addEventListener("click", () => {
+      this.configuring = !this.configuring;
+      this.updateContent();
+    });
+  }
+
+  private renderFolderConfig(): void {
+    const sectionEl = this.contentEl.createEl("section");
+    sectionEl.createEl("h3", { text: "\u2699\uFE0F Folders" });
+    const ulEl = sectionEl.createEl("ul", { cls: "dw-list dw-config-list" });
+    for (const role of ORDER) this.renderFolderConfigRow(ulEl, role);
+
+    const hidden = ROLES.filter((role) => !isShown(role));
+    if (hidden.length > 0) {
+      sectionEl.createEl("h4", { text: "Hidden", cls: "dynamic-widget-time-group-label" });
+      const hiddenEl = sectionEl.createEl("ul", { cls: "dw-list" });
+      for (const role of hidden) {
+        noteRow(hiddenEl, this.app, false, {
+          bullet: FOLDER_ICONS[role],
+          title: FOLDER_ROLES[role].label,
+          description: "Click to show",
+          onActivate: () => void this.plugin.setLayout({ order: [...ORDER, role] }),
+        }).liEl.addClass("is-hidden-role");
+      }
+    }
+
+    const customized =
+      ROLES.some((role) => FOLDERS[role] !== DEFAULT_FOLDERS[role]) || ORDER.join() !== DEFAULT_ORDER.join();
+    if (customized) {
+      const reset = sectionEl.createEl("button", { text: "Reset to defaults", cls: "dw-config-reset" });
+      reset.addEventListener("click", () =>
+        void this.plugin.setLayout({ folders: DEFAULT_FOLDERS, order: DEFAULT_ORDER }),
+      );
+    }
+  }
+
+  private renderFolderConfigRow(ulEl: HTMLElement, role: FolderRole): void {
+    const folder = FOLDERS[role];
+    const missing = !this.app.vault.getFolderByPath(folder);
+    const { liEl } = noteRow(ulEl, this.app, false, {
+      bullet: FOLDER_ICONS[role],
+      title: FOLDER_ROLES[role].label,
+      description: missing ? `${folder} (not found)` : folder,
+      descriptionCls: missing ? "dw-config-missing" : undefined,
+      onActivate: () =>
+        openFolderPicker(
+          this.app,
+          (picked) => void this.plugin.setLayout({ folders: { [role]: picked } }),
+          `Folder for ${FOLDER_ROLES[role].label}\u2026`,
+        ),
+    });
+    liEl.toggleClass("is-custom", folder !== DEFAULT_FOLDERS[role]);
+    liEl.draggable = true;
+    liEl.dataset.role = role;
+
+    const hide = liEl.createEl("button", {
+      cls: "clickable-icon dw-config-hide",
+      attr: { "aria-label": `Hide ${FOLDER_ROLES[role].label}` },
+    });
+    setIcon(hide, "x");
+    hide.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void this.plugin.setLayout({ order: ORDER.filter((r) => r !== role) });
+    });
+    hide.addEventListener("keydown", (event) => event.stopPropagation());
+
+    const move = (target: FolderRole | undefined) => {
+      if (target && target !== role) void this.plugin.setLayout({ order: moveRole(ORDER, role, target) });
+    };
+    liEl.addEventListener("keydown", (event) => {
+      if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      event.preventDefault();
+      move(ORDER[ORDER.indexOf(role) + (event.key === "ArrowUp" ? -1 : 1)]);
+    });
+    liEl.addEventListener("dragstart", (event) => {
+      event.dataTransfer?.setData("text/plain", role);
+      liEl.addClass("is-dragging");
+    });
+    liEl.addEventListener("dragend", () => liEl.removeClass("is-dragging"));
+    liEl.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      liEl.addClass("is-drop-target");
+    });
+    liEl.addEventListener("dragleave", () => liEl.removeClass("is-drop-target"));
+    liEl.addEventListener("drop", (event) => {
+      event.preventDefault();
+      liEl.removeClass("is-drop-target");
+      const dragged = event.dataTransfer?.getData("text/plain") as FolderRole | undefined;
+      if (dragged && ROLES.includes(dragged)) {
+        void this.plugin.setLayout({ order: moveRole(ORDER, dragged, role) });
+      }
+    });
+  }
+
+  private renderContent(): void {
     const mainView = this.app.workspace.getMostRecentLeaf()?.view;
     if (mainView?.getViewType() === AREA_GALAXY_VIEW) return;
     if (mainView instanceof FolderTriageView) {
@@ -1628,7 +1674,7 @@ export class DynamicWidgetView extends ItemView {
       const allFiles = this.app.vault.getFiles();
 
       // Inbox section
-      const folders = this.filesByFolders(allFiles, NO_ACTIVE_FILE);
+      const folders = this.filesByFolders(allFiles, dailySections());
       for (const folder of folders) {
         const section = this.renderFolderSection(folder.folder, folder.files);
         if (section) {
@@ -1637,11 +1683,7 @@ export class DynamicWidgetView extends ItemView {
       }
 
       // Active Projects grouped by area priority
-      this.renderFolderByArea(
-        allFiles,
-        "Projects/Active/",
-        `${FOLDER_ICONS["Projects/Active"]} Active Projects`,
-      );
+      this.renderFolderByArea(allFiles, "active");
       return;
     }
 

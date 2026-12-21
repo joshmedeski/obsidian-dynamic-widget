@@ -3,7 +3,7 @@ import { fetchEventsInRange } from "./calendar";
 import { renderEventRows, toLocalIsoDate } from "./calendar-events";
 import type DynamicWidgetPlugin from "./main";
 import { eventsOnDay, monthGrid, packCovers } from "./month-grid";
-import { eventNoteWhen, isFilePrivate, isSameLocalDay, noteDisplayName, openInTab, resolveCoverFile } from "./utils";
+import { eventNoteWhen, isFilePrivate, isSameLocalDay, noteDisplayName, openInTab, resolveCoverFile, FOLDERS, dayNotePath } from "./utils";
 
 export const VIEW_TYPE_CALENDAR_MONTH = "calendar-month-view";
 
@@ -136,14 +136,14 @@ export class CalendarMonthView extends ItemView {
 
   private renderDayMedia(cell: HTMLElement, day: Date): void {
     const media = new Map<string, { file: TFile; ratio: number }>();
-    for (const file of this.app.vault.getFolderByPath("Events")?.children ?? []) {
+    for (const file of this.app.vault.getFolderByPath(FOLDERS.events)?.children ?? []) {
       if (!(file instanceof TFile) || file.extension !== "md") continue;
       const hasCover = this.app.metadataCache.getFileCache(file)?.frontmatter?.cover;
       if (hasCover && isSameLocalDay(eventNoteWhen(this.app, file).date, day)) {
         media.set(file.path, { file, ratio: 1 });
       }
     }
-    const dayNote = this.app.vault.getFileByPath(`Days/${toLocalIsoDate(day)}.md`);
+    const dayNote = this.app.vault.getFileByPath(dayNotePath(toLocalIsoDate(day)));
     for (const link of dayNote ? this.app.metadataCache.getFileCache(dayNote)?.links ?? [] : []) {
       const target = this.app.metadataCache.getFirstLinkpathDest(link.link, dayNote?.path ?? "");
       const ratio = target && MEDIA_RATIOS[this.app.metadataCache.getFileCache(target)?.frontmatter?.type];
@@ -211,7 +211,7 @@ export class CalendarMonthView extends ItemView {
   }
 
   private async openDayNote(day: Date): Promise<void> {
-    const path = `Days/${toLocalIsoDate(day)}.md`;
+    const path = dayNotePath(toLocalIsoDate(day));
     const file = this.app.vault.getFileByPath(path) ?? (await this.app.vault.create(path, ""));
     await this.app.workspace.getLeaf("tab").openFile(file);
   }

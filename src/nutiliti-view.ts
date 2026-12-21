@@ -20,7 +20,7 @@ import {
   type WorkItem,
   parseWork,
 } from "./nutiliti-work";
-import { isFilePrivate } from "./utils";
+import { isFilePrivate, FOLDERS, areaNotePath } from "./utils";
 
 export const VIEW_TYPE_NUTILITI = "dynamic-nutiliti-view";
 
@@ -65,7 +65,7 @@ function inArea(app: App, file: TFile): boolean {
 
 function areaIsPrivate(ctx: WidgetContext): boolean {
   if (!ctx.plugin.privateMode) return false;
-  const file = ctx.app.vault.getFileByPath(`Areas/${AREA}.md`);
+  const file = ctx.app.vault.getFileByPath(areaNotePath(AREA));
   return file ? isFilePrivate(ctx.app, file) : false;
 }
 
@@ -181,7 +181,7 @@ const people: HomeWidget = {
   title: "",
   column: "main",
   render(el, ctx) {
-    const files = filesIn(ctx.app, "Relationships")
+    const files = filesIn(ctx.app, FOLDERS.relationships)
       .filter((f) => inArea(ctx.app, f))
       .sort((a, b) => b.stat.mtime - a.stat.mtime);
     if (files.length === 0) {

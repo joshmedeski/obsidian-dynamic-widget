@@ -10,10 +10,10 @@ import {
   noteBullet,
   redactText,
   simplifyWikiLink,
+  inFolder
 } from "./utils";
 
 export const VIEW_TYPE_SOMEDAY_MAYBE = "someday-maybe-view";
-const FOLDER_PREFIX = "Projects/Someday Maybe/";
 const TARGET_COLUMN_WIDTH = 380;
 const MAX_CARD_COLUMNS = 6;
 const MIN_ITEMS_PER_COLUMN = 3;
@@ -63,8 +63,8 @@ export class SomedayMaybeView extends ItemView {
     this.registerEvent(
       this.app.metadataCache.on("changed", (file: TFile) => {
         if (
-          file.path.startsWith(FOLDER_PREFIX) ||
-          file.path.startsWith("Areas/")
+          inFolder(file.path, "someday") ||
+          inFolder(file.path, "areas")
         ) {
           this.renderContent();
         }
@@ -74,8 +74,8 @@ export class SomedayMaybeView extends ItemView {
     this.registerEvent(
       this.app.vault.on("create", (file) => {
         if (
-          file.path.startsWith(FOLDER_PREFIX) ||
-          file.path.startsWith("Areas/")
+          inFolder(file.path, "someday") ||
+          inFolder(file.path, "areas")
         ) {
           this.renderContent();
         }
@@ -85,10 +85,10 @@ export class SomedayMaybeView extends ItemView {
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         if (
-          file.path.startsWith(FOLDER_PREFIX) ||
-          file.path.startsWith("Areas/") ||
-          oldPath.startsWith(FOLDER_PREFIX) ||
-          oldPath.startsWith("Areas/")
+          inFolder(file.path, "someday") ||
+          inFolder(file.path, "areas") ||
+          inFolder(oldPath, "someday") ||
+          inFolder(oldPath, "areas")
         ) {
           this.renderContent();
         }
@@ -98,8 +98,8 @@ export class SomedayMaybeView extends ItemView {
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
         if (
-          file.path.startsWith(FOLDER_PREFIX) ||
-          file.path.startsWith("Areas/")
+          inFolder(file.path, "someday") ||
+          inFolder(file.path, "areas")
         ) {
           this.renderContent();
         }
@@ -117,13 +117,13 @@ export class SomedayMaybeView extends ItemView {
     this.contentEl.empty();
 
     this.contentEl.createEl("div", {
-      text: `${FOLDER_ICONS["Projects/Someday Maybe"]} Someday Maybe`,
+      text: `${FOLDER_ICONS.someday} Someday Maybe`,
       cls: "someday-maybe-title",
     });
 
     const projects = this.app.vault
       .getMarkdownFiles()
-      .filter((f) => f.path.startsWith(FOLDER_PREFIX));
+      .filter((f) => inFolder(f.path, "someday"));
 
     if (projects.length === 0) {
       this.contentEl.createEl("p", {

@@ -14,6 +14,10 @@ import {
 import type DynamicWidgetPlugin from "./main";
 import {
   FOLDER_ICONS,
+  FOLDER_ROLES,
+  type FolderRole,
+  inFolder,
+  ORDER,
   isFilePrivate,
   isValidHex,
   noteBullet,
@@ -152,7 +156,7 @@ export class AreasView extends ItemView {
   private renderChildren(
     parent: HTMLElement,
     children: AreaNode[],
-    counts: (node: AreaNode) => [string, number][],
+    counts: (node: AreaNode) => [FolderRole, number][],
   ): void {
     if (children.length === 0) return;
     const grid = parent.createDiv({ cls: "areas-view-grid" });
@@ -168,7 +172,7 @@ export class AreasView extends ItemView {
   private renderRows(
     parent: HTMLElement,
     nodes: AreaNode[],
-    counts: (node: AreaNode) => [string, number][],
+    counts: (node: AreaNode) => [FolderRole, number][],
   ): void {
     if (nodes.length === 0) return;
     const list = parent.createDiv({ cls: "areas-view-rows" });
@@ -200,45 +204,45 @@ export class AreasView extends ItemView {
   }
 }
 
-const COUNTED_FOLDERS = [
-  "Inbox",
-  "Projects/Active",
-  "Projects/Waiting For",
-  "Projects/Someday Maybe",
-  "Goals",
-  "Relationships",
-  "Resources",
-  "Events",
-  "Archives",
+const COUNTED_ROLES: FolderRole[] = [
+  "inbox",
+  "active",
+  "waiting",
+  "someday",
+  "goals",
+  "relationships",
+  "resources",
+  "events",
+  "archives",
 ];
 
 export function folderCounter(
   app: App,
-): (node: AreaNode) => [string, number][] {
+): (node: AreaNode) => [FolderRole, number][] {
   const notes = app.vault.getMarkdownFiles().flatMap((file) => {
-    const folder = COUNTED_FOLDERS.find((f) => file.path.startsWith(`${f}/`));
-    return folder ? [{ folder, areas: noteAreas(app, file) }] : [];
+    const role = COUNTED_ROLES.find((r) => inFolder(file.path, r));
+    return role ? [{ role, areas: noteAreas(app, file) }] : [];
   });
 
   return (node) => {
     const names = new Set(collectAreaNames(node));
-    return COUNTED_FOLDERS.map((folder): [string, number] => [
-      folder,
+    return ORDER.filter((role) => COUNTED_ROLES.includes(role)).map((role): [FolderRole, number] => [
+      role,
       notes.filter(
-        (n) => n.folder === folder && n.areas.some((a) => names.has(a)),
+        (n) => n.role === role && n.areas.some((a) => names.has(a)),
       ).length,
     ]).filter(([, count]) => count > 0);
   };
 }
 
-export function renderCounts(el: HTMLElement, counts: [string, number][]): void {
+export function renderCounts(el: HTMLElement, counts: [FolderRole, number][]): void {
   if (counts.length === 0) return;
   const row = el.createDiv({ cls: "areas-view-counts" });
-  for (const [folder, count] of counts) {
+  for (const [role, count] of counts) {
     row.createSpan({
       cls: "areas-view-count",
-      text: `${FOLDER_ICONS[folder]} ${count}`,
-      attr: { title: folder.replace("Projects/", "") },
+      text: `${FOLDER_ICONS[role]} ${count}`,
+      attr: { title: FOLDER_ROLES[role].label },
     });
   }
 }

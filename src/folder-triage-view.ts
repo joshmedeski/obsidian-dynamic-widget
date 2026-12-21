@@ -28,31 +28,35 @@ import {
   openInTab,
   resolveCoverFile,
   simplifyWikiLink,
+  inFolder,
+  areaNotePath,
+  FOLDERS,
+  type FolderRole,
+  isShown,
 } from "./utils";
 
 export const VIEW_TYPE_FOLDER_TRIAGE = "inbox-triage-view";
 
-const INBOX = "Inbox";
 const WIKILINK = /^\[\[[^\]]+\]\]$/;
 const HIDDEN_PROPS = new Set(["position", "icon"]);
 
 interface Route {
   key: string;
   label: string;
-  folder: string;
+  role: FolderRole;
   type?: string;
 }
 
 const ROUTES: Route[] = [
-  { key: "a", label: "Active", folder: "Projects/Active", type: "project" },
-  { key: "w", label: "Waiting For", folder: "Projects/Waiting For", type: "project" },
-  { key: "s", label: "Someday Maybe", folder: "Projects/Someday Maybe", type: "project" },
-  { key: "r", label: "Resource", folder: "Resources", type: "resource" },
-  { key: "p", label: "Person", folder: "Relationships", type: "relationship" },
-  { key: "g", label: "Goal", folder: "Goals", type: "goal" },
-  { key: "m", label: "Event", folder: "Events" },
-  { key: "e", label: "Archive", folder: "Archives" },
-  { key: "i", label: "Inbox", folder: INBOX },
+  { key: "a", label: "Active", role: "active", type: "project" },
+  { key: "w", label: "Waiting For", role: "waiting", type: "project" },
+  { key: "s", label: "Someday Maybe", role: "someday", type: "project" },
+  { key: "r", label: "Resource", role: "resources", type: "resource" },
+  { key: "p", label: "Person", role: "relationships", type: "relationship" },
+  { key: "g", label: "Goal", role: "goals", type: "goal" },
+  { key: "m", label: "Event", role: "events" },
+  { key: "e", label: "Archive", role: "archives" },
+  { key: "i", label: "Inbox", role: "inbox" },
 ];
 
 interface Ranked {
@@ -65,7 +69,7 @@ export class FolderTriageView extends ItemView {
   private plugin: DynamicWidgetPlugin;
   private queue: TFile[] = [];
   private index = 0;
-  private folder = INBOX;
+  private folder = FOLDERS.inbox;
   private filed = new Map<TFile, string>();
   private ranks = new Map<TFile, Ranked>();
   private crossed = new Set<TFile>();
@@ -213,7 +217,7 @@ export class FolderTriageView extends ItemView {
     const wrapper = parent.createEl("div", { cls: "inbox-triage-queue" });
     const el = wrapper.createEl("section");
     const heading = el.createEl("h3", {
-      text: `${this.folder === INBOX ? "\u{1F4E5}" : "\u{1F4C2}"} ${this.folder} Triage`,
+      text: `${this.folder === FOLDERS.inbox ? "\u{1F4E5}" : "\u{1F4C2}"} ${this.folder} Triage`,
       cls: "inbox-triage-heading",
       attr: { "aria-label": "Change folder (F)" },
     });
@@ -281,7 +285,7 @@ export class FolderTriageView extends ItemView {
   }
 
   private areaPriority(area: string): string | null {
-    const file = this.app.vault.getFileByPath(`Areas/${area}.md`);
+    const file = this.app.vault.getFileByPath(areaNotePath(area));
     const priority = file
       ? this.app.metadataCache.getFileCache(file)?.frontmatter?.priority
       : null;
@@ -308,7 +312,7 @@ export class FolderTriageView extends ItemView {
   }
 
   private areaColor(area: string): string | null {
-    const file = this.app.vault.getFileByPath(`Areas/${area}.md`);
+    const file = this.app.vault.getFileByPath(areaNotePath(area));
     if (!file) return null;
     if (this.plugin.privateMode && isFilePrivate(this.app, file)) return null;
     const raw = this.app.metadataCache.getFileCache(file)?.frontmatter?.color;
@@ -429,9 +433,9 @@ export class FolderTriageView extends ItemView {
     const grid = parent.createEl("div", { cls: "inbox-triage-keys" });
     const file = this.current();
 
-    for (const route of ROUTES) {
+    for (const route of ROUTES.filter((r) => isShown(r.role))) {
       const button = this.keyButton(grid, route.key, route.label);
-      button.disabled = !file || file.parent?.path === route.folder;
+      button.disabled = !file || file.parent?.path === FOLDERS[route.role];
       button.addEventListener("click", () => {
         this.focusView();
         if (file) void this.route(file, route);
@@ -493,8 +497,9 @@ export class FolderTriageView extends ItemView {
   }
 
   private async route(file: TFile, route: Route): Promise<void> {
-    if (file.parent?.path === route.folder) return;
-    const destination = `${route.folder}/${file.name}`;
+    const folder = FOLDERS[route.role];
+    if (file.parent?.path === folder) return;
+    const destination = `${folder}/${file.name}`;
     if (this.app.vault.getAbstractFileByPath(destination)) {
       new Notice(`${destination} already exists`);
       return;
@@ -507,8 +512,8 @@ export class FolderTriageView extends ItemView {
         });
       }
       await this.app.fileManager.renameFile(file, destination);
-      this.filed.set(file, route.folder);
-      new Notice(`${file.basename} → ${route.folder}`);
+      this.filed.set(file, folder);
+      new Notice(`${file.basename} → ${folder}`);
       this.move(1);
     } catch (error) {
       new Notice(error instanceof Error ? error.message : String(error));
@@ -599,7 +604,7 @@ export class FolderTriageView extends ItemView {
     const file = this.current();
     if (!file) return;
 
-    const route = ROUTES.find((r) => r.key === key);
+    const route = ROUTES.find((r) => r.key === key && isShown(r.role));
     if (route) {
       event.preventDefault();
       void this.route(file, route);
@@ -681,9 +686,10 @@ class FolderPickerModal extends FuzzySuggestModal<TFolder> {
   constructor(
     app: App,
     private onPick: (folder: string) => void,
+    placeholder = "Triage which folder\u2026",
   ) {
     super(app);
-    this.setPlaceholder("Triage which folder\u2026");
+    this.setPlaceholder(placeholder);
   }
 
   getItems(): TFolder[] {
@@ -702,6 +708,7 @@ class FolderPickerModal extends FuzzySuggestModal<TFolder> {
 export function openFolderPicker(
   app: App,
   onPick: (folder: string) => void,
+  placeholder?: string,
 ): void {
-  new FolderPickerModal(app, onPick).open();
+  new FolderPickerModal(app, onPick, placeholder).open();
 }

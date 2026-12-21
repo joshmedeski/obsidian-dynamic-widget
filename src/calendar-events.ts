@@ -12,9 +12,9 @@ import {
   onMiddleClick,
   openInTab,
   redactText,
+  FOLDERS,
 } from "./utils";
 
-const EVENT_NOTES_DIR = "Events";
 const CALENDAR_STYLES: Record<string, { icon: string; color: string }> = {
   "United States holidays": { icon: "🇺🇸", color: "#B22234" },
 };
@@ -297,9 +297,9 @@ export async function openOrCreateEventNote(
 
   // The folder is a plain vault folder, not a plugin-managed one -- a fresh
   // vault (or a user who deleted it) should not lose the capture.
-  if (!app.vault.getAbstractFileByPath(EVENT_NOTES_DIR)) {
+  if (!app.vault.getAbstractFileByPath(FOLDERS.events)) {
     try {
-      await app.vault.createFolder(EVENT_NOTES_DIR);
+      await app.vault.createFolder(FOLDERS.events);
     } catch (err) {
       console.error("Failed to create events folder", err);
     }
@@ -320,16 +320,16 @@ export async function openOrCreateEventNote(
 
 function pickEventNotePath(app: App, event: CalendarEvent): string {
   const base = buildEventNoteFilename(event);
-  const candidatePath = `${EVENT_NOTES_DIR}/${base}.md`;
+  const candidatePath = `${FOLDERS.events}/${base}.md`;
   if (!app.vault.getAbstractFileByPath(candidatePath)) {
     return candidatePath;
   }
   let n = 2;
   while (
-    app.vault.getAbstractFileByPath(`${EVENT_NOTES_DIR}/${base} (${n}).md`) &&
+    app.vault.getAbstractFileByPath(`${FOLDERS.events}/${base} (${n}).md`) &&
     n < 100
   ) {
     n += 1;
   }
-  return `${EVENT_NOTES_DIR}/${base} (${n}).md`;
+  return `${FOLDERS.events}/${base} (${n}).md`;
 }
