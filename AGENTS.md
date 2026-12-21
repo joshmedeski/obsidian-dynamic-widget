@@ -6,7 +6,8 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 
 The 3D views (galaxy, city, area library, record room, video store, library),
 TMDB collections and the Area Graph moved to `~/c/ob/3d-playground`
-(`obsidian-3d-playground`) in December 2026.
+(`obsidian-3d-playground`) in December 2026. The Nutiliti work dashboard moved to
+`~/c/ob/nutiliti` (`obsidian-nutiliti`) the same month.
 
 ## Commands
 
@@ -16,7 +17,7 @@ TMDB collections and the Area Graph moved to `~/c/ob/3d-playground`
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run build` | `npm run check`, then a minified production bundle. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-month-grid.ts`, `scripts/check-reminder-list.ts` and `scripts/check-nutiliti-work.ts`, assert-based checks of the calendar month grid, reminder parsing and the Nutiliti work cache. |
+| `npm test` | Runs `scripts/check-month-grid.ts` and `scripts/check-reminder-list.ts`, assert-based checks of the calendar month grid and reminder parsing. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -161,22 +162,6 @@ fetching, completing and rows in `src/reminders.ts`.
 - **Sidebar, day note**: reminders due that day; today's note adds overdue.
 - The checkbox runs `rem complete <id>`; clicking the row opens the linked
   note, or the reminder in Reminders.app when it has none.
-
-## Nutiliti
-
-**Open Nutiliti** (`src/nutiliti-view.ts`) is a work dashboard laid out like
-Home: `NutilitiView` extends `HomeView` and only swaps `widgets`. Projects
-(`renderProjects`, Active projects under the Nutiliti area or a descendant)
-and Relationships (Home's `renderPeople` shelf, the 8 most recently edited
-Nutiliti people) come from the vault. Pull Requests (side column), Worktrees and Issues
-(grouped by board status, in hud's order) come from `~/.cache/hud/nutiliti-work`,
-the cached output of hud's `nutiliti-work` recipe (`~/c/dotfiles/.config/hud/pages/nutiliti.toml`).
-That JSON already has its icons baked in, so `parseWork` in `src/nutiliti-work.ts`
-(no `obsidian` import, checked by `npm test`) reads priority and effort back
-from `priorityColor`/`effortColor`. The plugin never runs hud: the view
-`fs.watch`es the cache directory and re-renders when hud rewrites the file.
-Rows open the issue on GitHub; a PR row, or the PR chip, opens the PR. With
-private mode on, titles are redacted because the Nutiliti area is `private`.
 
 ## Calendar month view
 
