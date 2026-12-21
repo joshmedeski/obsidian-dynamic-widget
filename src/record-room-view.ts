@@ -3,7 +3,9 @@ import type { CoverCache } from "./cover-cache";
 import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { collectRecordRoomData } from "./record-room-data";
-import { BACKGROUND, CAMERA_FAR, EYE, LOOK, type RoomAlbum, createRecordRoom, describe, walker } from "./record-room-scene";
+import { BACKGROUND, CAMERA_FAR, EYE, LOOK, type RoomAlbum, createRecordRoom, describe } from "./record-room-scene";
+import { gamepad, walker } from "./first-person";
+import { WALK_BOUNDS } from "./record-room";
 import { albumHeader } from "./record-room";
 import { openInTab } from "./utils";
 
@@ -92,7 +94,7 @@ export class RecordRoomView extends ItemView {
     controls.rotateSpeed = -0.4;
     controls.minPolarAngle = 0.5;
     controls.maxPolarAngle = 2.3;
-    const walk = walker(camera, controls.target);
+    const walk = walker(camera, controls.target, WALK_BOUNDS);
     let shown: { album: RoomAlbum; notes: Component } | null = null;
     const frame = () => {
       const { clientWidth: width, clientHeight: height } = container;
@@ -240,12 +242,24 @@ export class RecordRoomView extends ItemView {
     };
     this.resize();
     this.contentEl.focus();
+    const pad = gamepad();
+    const centre = new Vector2();
     let last = performance.now();
     renderer.setAnimationLoop(() => {
       const now = performance.now();
       const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
       last = now;
       room.update(dt);
+      const p = this.contentEl.contains(document.activeElement) ? pad() : null;
+      if (p?.back) leave();
+      if (room.browsing) {
+        if (p?.flick) flip(p.flick);
+        if (p?.select) open(room.browsing.album.id, false);
+      } else if (p?.select) {
+        raycaster.setFromCamera(centre, camera);
+        const hit = room.pick(raycaster);
+        if (hit) enter(hit.bin, hit.depth);
+      }
       if (flight) {
         const k = 1 - Math.exp(-FLY_EASE * dt);
         camera.position.lerp(flight.eye, k);
@@ -256,7 +270,8 @@ export class RecordRoomView extends ItemView {
           flight = null;
           controls.enabled = true;
         }
-      } else walk.step();
+      } else if (p) walk.drive(p, dt);
+      else walk.step();
       controls.update();
       renderer.render(scene, camera);
     });

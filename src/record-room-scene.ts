@@ -66,79 +66,6 @@ export interface RecordRoomData {
 }
 
 export const BACKGROUND = "#1a1a1f";
-const WALK_SPEED = 1.4;
-const MAX_STEP_S = 0.1;
-const WALK_KEYS: Record<string, [number, number]> = {
-  KeyW: [1, 0],
-  ArrowUp: [1, 0],
-  KeyS: [-1, 0],
-  ArrowDown: [-1, 0],
-  KeyA: [0, -1],
-  ArrowLeft: [0, -1],
-  KeyD: [0, 1],
-  ArrowRight: [0, 1],
-};
-
-export interface Obstacle {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-}
-
-export function walker(camera: Camera, target: Vector3, bounds: typeof WALK_BOUNDS & { solid?: Obstacle[] } = WALK_BOUNDS) {
-  const blocked = (x: number, z: number) => bounds.solid?.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ?? false;
-  const held = new Set<string>();
-  const forward = new Vector3();
-  const right = new Vector3();
-  const move = new Vector3();
-  const up = new Vector3(0, 1, 0);
-  let last = performance.now();
-  return {
-    keydown(e: KeyboardEvent): void {
-      if (e.metaKey || e.ctrlKey || e.altKey || !(e.code in WALK_KEYS)) return;
-      e.preventDefault();
-      held.add(e.code);
-    },
-    keyup(e: KeyboardEvent): void {
-      held.delete(e.code);
-    },
-    release(): void {
-      held.clear();
-    },
-    step(eye = camera.position, look = target): void {
-      const now = performance.now();
-      const dt = Math.min(MAX_STEP_S, (now - last) / 1000);
-      last = now;
-      if (!held.size) return;
-      let [ahead, side] = [0, 0];
-      for (const code of held) {
-        ahead += WALK_KEYS[code][0];
-        side += WALK_KEYS[code][1];
-      }
-      forward.copy(look).sub(eye).setY(0).normalize();
-      right.crossVectors(forward, up);
-      move.copy(forward).multiplyScalar(ahead).addScaledVector(right, side);
-      if (!move.lengthSq()) return;
-      move.normalize().multiplyScalar(WALK_SPEED * dt);
-      const before = eye.clone();
-      const x = Math.max(-bounds.x, Math.min(bounds.x, before.x + move.x));
-      const z = Math.max(bounds.zMin, Math.min(bounds.zMax, before.z + move.z));
-      if (!blocked(x, before.z)) eye.x = x;
-      if (!blocked(eye.x, z)) eye.z = z;
-      look.add(eye.clone().sub(before));
-    },
-    stepRoot(root: Object3D, head: Camera): void {
-      const world = head.getWorldPosition(new Vector3());
-      const eye = root.worldToLocal(world.clone());
-      const look = root.worldToLocal(world.add(head.getWorldDirection(new Vector3())));
-      const before = eye.clone();
-      this.step(eye, look);
-      root.position.sub(eye.sub(before).applyQuaternion(root.quaternion));
-    },
-  };
-}
-
 const STEREO_X = -0.9;
 const DOOR = { x: 1.0, w: 0.86, h: 2.03, d: 0.04, casing: 0.07, color: "#2b2622" };
 export const EYE = { x: DOOR.x, y: 1.2, z: WALK_BOUNDS.zMax };
@@ -146,7 +73,6 @@ export function startLook(eye: { x: number; y: number; z: number }, drop = 0.001
   const step = 0.01 * Math.SQRT1_2;
   return { x: eye.x - Math.sign(eye.x) * step, y: eye.y - drop, z: eye.z - step };
 }
-export const startYaw = (eye: { x: number; z: number }, look: { x: number; z: number }) => Math.atan2(eye.x - look.x, eye.z - look.z);
 export const LOOK = startLook(EYE);
 export const CAMERA_FAR = ROOM_DEPTH * 3;
 export const COVER_PX = 256;

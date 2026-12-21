@@ -17,7 +17,7 @@ protocol, and no shared build package. Everything this repo needs is in this rep
 | `npm run dev:library` | Same, for the WebXR library page (`WEB_ENTRY=library` → `build/library.js`). |
 | `npm run dev:city` | Same, for the WebXR area city page (`WEB_ENTRY=city` → `build/city.js`). |
 | `npm run build` | `npm run check`, then minified production bundles of the plugin, the galaxy, record room and video store pages. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts` and `scripts/check-area-city.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts and calendar month grid. |
+| `npm test` | Runs `scripts/check-area-graph.ts`, `scripts/check-area-galaxy.ts`, `scripts/check-month-grid.ts`, `scripts/check-record-room.ts`, `scripts/check-video-store.ts`, `scripts/check-library.ts`, `scripts/check-area-city.ts` and `scripts/check-first-person.ts`, assert-based checks of the area graph, galaxy, record room and video store layouts, calendar month grid and first-person movement. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -79,6 +79,37 @@ straight in (−z) toward the side of the room away from the door, so you see
 the far corner and both walls that meet there. The Obsidian view, the non-VR
 page and the screenshots use that pose; the headset's `standAtEye` turns the
 room by `startYaw` so your real forward lines up with it.
+
+## First person
+
+`src/first-person.ts` is the one place first-person movement lives, for the
+four walkable rooms (record room, video store, library, area library); the
+galaxy and city aren't first-person and don't use it.
+
+- `walker` walks the camera (or, in the headset, `stepRoot` moves the room
+  past you) inside `Bounds`, sliding along `solid` obstacles. Keys and a
+  stick add together; a stick walks at its tilt up to `WALK_SPEED`.
+- `gamepad()` reads one frame of input as a `Pad`, with a `DEADZONE` and
+  edge-triggered buttons. Outside VR it reads `navigator.getGamepads()`
+  (standard mapping); in the headset, the session's `xr-standard` inputs.
+- `headset()` owns everything a room's WebXR page shares: standing you at
+  the door on session start (`startYaw`), the controller/hand rays, the
+  pinch gestures (drag turns, two hands walk, a drag flips while browsing
+  along `flip.axis`, `scroll` for the record room's note panel), and the
+  sticks. A room page passes its callbacks and calls `update(dt)` each frame.
+
+Bindings, the same in every room:
+
+| Input | Walking | Browsing an item |
+|---|---|---|
+| Left stick | walk, head-relative | flick ← → (or ↑ ↓) steps (`FLICK`) |
+| Right stick | smooth turn (`TURN_SPEED`) in the headset; look around (`LOOK_SPEED`, pitch to `MAX_PITCH`) on a flat screen | — |
+| Trigger / pinch | select | select, again to open |
+| A (right) / gamepad A | select along the right ray, or the screen centre | open |
+| B / Y / gamepad B | — (area library: back to the overview) | put it back |
+| Gamepad LB/RB, d-pad ← → | — | step |
+
+In Obsidian a gamepad only drives the view that has focus.
 
 ## Close-up
 
@@ -535,7 +566,7 @@ as an upside-down U, wider than it is deep: four single-row cabinets
 (`BIN_BASE`). You start in front of the back-wall door (`EYE`, `DOOR.x` at the walk
 bounds' back edge), looking 45° toward the front-left corner and slightly down (`LOOK`); on desktop,
 dragging spins you in place (OrbitControls around a target 1 cm ahead, no
-zoom), and WASD or the arrow keys walk you around (`walker` in the scene,
+zoom), and WASD or the arrow keys walk you around (`walker` in `src/first-person.ts`,
 shared by the view and the non-XR web page; `WALK_SPEED`, kept inside
 `WALK_BOUNDS`). The bins read as one sweep: A starts at the back left, runs toward the
 front, across the front wall and back down the right side.

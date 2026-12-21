@@ -2,7 +2,7 @@ import { ItemView, type WorkspaceLeaf } from "obsidian";
 import { Color, PCFSoftShadowMap, PerspectiveCamera, Raycaster, Scene, Vector2, type Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CoverCache } from "./cover-cache";
-import { walker } from "./record-room-scene";
+import { gamepad, walker } from "./first-person";
 import { openInTab } from "./utils";
 import { collectLibraryData } from "./library-data";
 import { BACKGROUND, createLibrary, describe } from "./library-scene";
@@ -184,12 +184,24 @@ export class LibraryView extends ItemView {
     };
     this.resize();
     this.contentEl.focus();
+    const pad = gamepad();
+    const centre = new Vector2();
     let last = performance.now();
     renderer.setAnimationLoop(() => {
       const now = performance.now();
       const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
       last = now;
       store.update(dt);
+      const p = this.contentEl.contains(document.activeElement) ? pad() : null;
+      if (p?.back) leave();
+      if (store.browsing) {
+        if (p?.flick) step(p.flick);
+        if (p?.select) open(store.browsing.book.id, false);
+      } else if (p?.select) {
+        raycaster.setFromCamera(centre, camera);
+        const hit = store.pick(raycaster);
+        if (hit) enter(hit.index);
+      }
       if (flight) {
         const k = 1 - Math.exp(-FLY_EASE * dt);
         camera.position.lerp(flight.eye, k);
@@ -200,7 +212,8 @@ export class LibraryView extends ItemView {
           flight = null;
           controls.enabled = true;
         }
-      } else walk.step();
+      } else if (p) walk.drive(p, dt);
+      else walk.step();
       controls.update();
       renderer.render(scene, camera);
     });

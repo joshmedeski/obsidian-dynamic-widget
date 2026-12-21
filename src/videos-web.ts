@@ -1,14 +1,11 @@
-import { Color, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { Color, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRButton } from "three/examples/jsm/webxr/VRButton.js";
-import { walker, startYaw } from "./record-room-scene";
+import { gamepad, headset, walker } from "./first-person";
 import { BACKGROUND, type VideoStoreData, createVideoStore } from "./video-store-scene";
 import { connect } from "./web-shell";
 
-const DRAG_THRESHOLD_M = 0.015;
 const DRAG_THRESHOLD_PX = 4;
-const WALK_GAIN = 4;
-const TURN_GAIN = 2;
 const FLIP_M = 0.04;
 const STEP_WHEEL = 60;
 const FLY_EASE = 8;
@@ -127,104 +124,33 @@ async function main(): Promise<void> {
     { passive: false },
   );
 
-  const head = new Vector3();
-  const up = new Vector3(0, 1, 0);
-  const xrCamera = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
-  const standAtEye = () => {
-    const cam = xrCamera();
-    cam.getWorldPosition(head);
-    const forward = new Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion())).setY(0).normalize();
-    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z) - startYaw(store.eye, store.look));
-    const spot = new Vector3(store.eye.x, 0, store.eye.z).applyQuaternion(root.quaternion);
-    root.position.set(head.x - spot.x, 0, head.z - spot.z);
-  };
-  let needsHome = false;
   renderer.xr.addEventListener("sessionstart", () => {
-    needsHome = true;
     store.browse(null);
     flight = null;
   });
   renderer.xr.addEventListener("sessionend", () => {
-    root.position.set(0, 0, 0);
-    root.quaternion.identity();
     store.browse(null);
     camera.position.copy(store.eye);
     controls.target.copy(store.look);
     controls.enabled = true;
   });
 
-  const hands = [0, 1].map((index) => {
-    const ray = renderer.xr.getController(index);
-    const grip = renderer.xr.getControllerGrip(index);
-    scene.add(ray, grip);
-    const hand = { ray, grip, pinching: false, gestured: false };
-    ray.addEventListener("selectstart", () => {
-      hand.pinching = true;
-      hand.gestured = false;
-    });
-    ray.addEventListener("selectend", () => {
-      hand.pinching = false;
-      if (hand.gestured) return;
-      const origin = ray.getWorldPosition(new Vector3());
-      const direction = new Vector3(0, 0, -1).applyQuaternion(ray.getWorldQuaternion(new Quaternion()));
-      raycaster.set(origin, direction);
-      tap();
-    });
-    return hand;
+  const xr = headset({
+    renderer,
+    scene,
+    root,
+    raycaster,
+    start: { eye: store.eye, look: store.look },
+    walk,
+    browsing: () => !!store.browsing,
+    tap,
+    step,
+    back: leave,
+    open: () => store.browsing && openNote(store.browsing.video.id),
+    flip: { axis: "x", m: FLIP_M },
   });
-  const gesture = {
-    count: 0,
-    flipped: 0,
-    start: new Vector3(),
-    head: new Vector3(),
-    right: new Vector3(),
-    position: new Vector3(),
-    quaternion: new Quaternion(),
-  };
-  const yawAround = (point: Vector3, center: Vector3) => Math.atan2(point.x - center.x, point.z - center.z);
-  const midpoint = (active: typeof hands) => {
-    const sum = new Vector3();
-    for (const h of active) sum.add(h.grip.getWorldPosition(new Vector3()));
-    return sum.divideScalar(active.length);
-  };
-  const turn = new Quaternion();
-  const move = () => {
-    const active = hands.filter((h) => h.pinching);
-    if (active.length !== gesture.count) {
-      gesture.count = active.length;
-      if (!active.length) return;
-      const cam = xrCamera();
-      gesture.start.copy(midpoint(active));
-      gesture.flipped = 0;
-      cam.getWorldPosition(gesture.head);
-      gesture.right.set(1, 0, 0).applyQuaternion(cam.getWorldQuaternion(new Quaternion())).setY(0).normalize();
-      gesture.position.copy(root.position);
-      gesture.quaternion.copy(root.quaternion);
-      if (active.length > 1) for (const h of active) h.gestured = true;
-    }
-    if (!active.length) return;
-    const now = midpoint(active);
-    const delta = now.clone().sub(gesture.start).setY(0);
-    if (active.length === 1) {
-      const [hand] = active;
-      if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
-      hand.gestured = true;
-      if (store.browsing) {
-        const steps = Math.trunc(delta.dot(gesture.right) / FLIP_M);
-        if (steps !== gesture.flipped) {
-          step(steps - gesture.flipped);
-          gesture.flipped = steps;
-        }
-        return;
-      }
-      const yaw = (yawAround(now, gesture.head) - yawAround(gesture.start, gesture.head)) * TURN_GAIN;
-      turn.setFromAxisAngle(up, yaw);
-      root.quaternion.copy(turn).multiply(gesture.quaternion);
-      root.position.copy(gesture.position).sub(gesture.head).applyQuaternion(turn).add(gesture.head);
-      return;
-    }
-    root.position.copy(gesture.position).addScaledVector(delta, WALK_GAIN);
-  };
+  const pad = gamepad();
+  const centre = new Vector2();
 
   let last = performance.now();
   renderer.setAnimationLoop(() => {
@@ -232,11 +158,16 @@ async function main(): Promise<void> {
     const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
     last = now;
     store.update(dt);
-    if (needsHome && renderer.xr.isPresenting) {
-      needsHome = false;
-      standAtEye();
-    }
     if (!renderer.xr.isPresenting) {
+      const p = pad();
+      if (p.back) leave();
+      if (store.browsing) {
+        if (p.flick) step(p.flick);
+        if (p.select) openNote(store.browsing.video.id);
+      } else if (p.select) {
+        raycaster.setFromCamera(centre, camera);
+        tap();
+      }
       if (flight) {
         const k = 1 - Math.exp(-FLY_EASE * dt);
         camera.position.lerp(flight.eye, k);
@@ -247,10 +178,10 @@ async function main(): Promise<void> {
           flight = null;
           controls.enabled = true;
         }
-      } else walk.step();
+      } else walk.drive(p, dt);
       controls.update();
-    } else if (!store.browsing) walk.stepRoot(root, renderer.xr.getCamera());
-    move();
+    }
+    xr.update(dt);
     renderer.render(scene, camera);
   });
 }

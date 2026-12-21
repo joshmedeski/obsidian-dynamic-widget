@@ -1,4 +1,4 @@
-import { Color, Object3D, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { Color, Object3D, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRButton } from "three/examples/jsm/webxr/VRButton.js";
 import {
@@ -6,20 +6,16 @@ import {
   CAMERA_FAR,
   EYE,
   LOOK,
-  startYaw,
   type RecordRoomData,
   createRecordRoom,
-  walker,
 } from "./record-room-scene";
+import { gamepad, headset, walker } from "./first-person";
 import { parseNote } from "./note-markdown";
 import { type NotePanel, notePanel } from "./note-panel";
-import { SLEEVE, albumHeader } from "./record-room";
+import { SLEEVE, WALK_BOUNDS, albumHeader } from "./record-room";
 import { connect } from "./web-shell";
 
-const DRAG_THRESHOLD_M = 0.015;
 const DRAG_THRESHOLD_PX = 4;
-const WALK_GAIN = 4;
-const TURN_GAIN = 2;
 const HOLD_DISTANCE_M = 0.45;
 const HOLD_DROP_M = 0.15;
 const FLIP_M = 0.03;
@@ -69,7 +65,7 @@ async function main(): Promise<void> {
   controls.rotateSpeed = -0.4;
   controls.minPolarAngle = 0.5;
   controls.maxPolarAngle = 2.3;
-  const walk = walker(camera, controls.target);
+  const walk = walker(camera, controls.target, WALK_BOUNDS);
   window.addEventListener("resize", () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -77,27 +73,8 @@ async function main(): Promise<void> {
   });
 
   const raycaster = new Raycaster();
-  const head = new Vector3();
-  const forward = new Vector3(0, 0, -1);
-  const up = new Vector3(0, 1, 0);
   const xrCamera = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
-  const standAtEye = () => {
-    const cam = xrCamera();
-    cam.getWorldPosition(head);
-    forward.set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new Quaternion()));
-    forward.y = 0;
-    forward.normalize();
-    root.quaternion.setFromAxisAngle(up, Math.atan2(-forward.x, -forward.z) - startYaw(EYE, LOOK));
-    const spot = new Vector3(EYE.x, 0, EYE.z).applyQuaternion(root.quaternion);
-    root.position.set(head.x - spot.x, 0, head.z - spot.z);
-  };
-  let needsHome = false;
-  renderer.xr.addEventListener("sessionstart", () => {
-    needsHome = true;
-  });
   renderer.xr.addEventListener("sessionend", () => {
-    root.position.set(0, 0, 0);
-    root.quaternion.identity();
     browse(null);
   });
 
@@ -221,103 +198,39 @@ async function main(): Promise<void> {
     { passive: false },
   );
 
-  const hands = [0, 1].map((index) => {
-    const ray = renderer.xr.getController(index);
-    const grip = renderer.xr.getControllerGrip(index);
-    scene.add(ray, grip);
-    const hand = {
-      ray,
-      grip,
-      pinching: false,
-      gestured: false,
-      scrolling: false,
-    };
-    const aim = () => {
-      const origin = ray.getWorldPosition(new Vector3());
-      const direction = new Vector3(0, 0, -1).applyQuaternion(ray.getWorldQuaternion(new Quaternion()));
-      raycaster.set(origin, direction);
-    };
-    ray.addEventListener("selectstart", () => {
-      hand.pinching = true;
-      hand.gestured = false;
-      aim();
-      hand.scrolling = onPanel();
-    });
-    ray.addEventListener("selectend", () => {
-      hand.pinching = false;
-      hand.scrolling = false;
-      if (hand.gestured) return;
-      aim();
-      tap();
-    });
-    return hand;
+  const xr = headset({
+    renderer,
+    scene,
+    root,
+    raycaster,
+    start: { eye: EYE, look: LOOK },
+    walk,
+    browsing: () => !!room.browsing,
+    tap,
+    step: flip,
+    back: () => browse(null),
+    open: () => room.browsing && openNote(room.browsing.album.id),
+    flip: { axis: "y", m: FLIP_M },
+    scroll: { hit: onPanel, by: (dy) => info?.panel?.scroll(dy * SCROLL_GAIN) },
   });
-  const gesture = { count: 0, flipped: 0, lastY: 0, start: new Vector3(), head: new Vector3(), position: new Vector3(), quaternion: new Quaternion() };
-  const yawAround = (point: Vector3, center: Vector3) => Math.atan2(point.x - center.x, point.z - center.z);
-  const midpoint = (active: typeof hands) => {
-    const sum = new Vector3();
-    for (const h of active) sum.add(h.grip.getWorldPosition(new Vector3()));
-    return sum.divideScalar(active.length);
-  };
-  const turn = new Quaternion();
-  const move = () => {
-    const active = hands.filter((h) => h.pinching);
-    if (active.length !== gesture.count) {
-      gesture.count = active.length;
-      if (!active.length) return;
-      gesture.start.copy(midpoint(active));
-      gesture.flipped = 0;
-      gesture.lastY = gesture.start.y;
-      xrCamera().getWorldPosition(gesture.head);
-      gesture.position.copy(root.position);
-      gesture.quaternion.copy(root.quaternion);
-      if (active.length > 1) for (const h of active) h.gestured = true;
-    }
-    if (!active.length) return;
-    const now = midpoint(active);
-    const delta = now.clone().sub(gesture.start).setY(0);
-    if (active.length === 1 && active[0].scrolling) {
-      const [hand] = active;
-      if (!hand.gestured && Math.abs(gesture.start.y - now.y) < DRAG_THRESHOLD_M) return;
-      hand.gestured = true;
-      info?.panel?.scroll((now.y - gesture.lastY) * SCROLL_GAIN);
-      gesture.lastY = now.y;
-      return;
-    }
-    if (active.length === 1 && room.browsing) {
-      const [hand] = active;
-      const steps = Math.trunc((gesture.start.y - now.y) / FLIP_M);
-      if (!hand.gestured && Math.abs(gesture.start.y - now.y) < DRAG_THRESHOLD_M) return;
-      hand.gestured = true;
-      if (steps !== gesture.flipped) {
-        flip(steps - gesture.flipped);
-        gesture.flipped = steps;
-      }
-      return;
-    }
-    if (active.length === 1) {
-      const [hand] = active;
-      if (!hand.gestured && delta.length() < DRAG_THRESHOLD_M) return;
-      hand.gestured = true;
-      const yaw = (yawAround(now, gesture.head) - yawAround(gesture.start, gesture.head)) * TURN_GAIN;
-      turn.setFromAxisAngle(up, yaw);
-      root.quaternion.copy(turn).multiply(gesture.quaternion);
-      root.position.copy(gesture.position).sub(gesture.head).applyQuaternion(turn).add(gesture.head);
-      return;
-    }
-    root.position.copy(gesture.position).addScaledVector(delta, WALK_GAIN);
-  };
+  const pad = gamepad();
+  const centre = new Vector2();
   let last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
     last = now;
     room.update(dt);
-    if (needsHome && renderer.xr.isPresenting) {
-      needsHome = false;
-      standAtEye();
-    }
     if (!renderer.xr.isPresenting) {
+      const p = pad();
+      if (p.back) browse(null);
+      if (room.browsing) {
+        if (p.flick) flip(p.flick);
+        if (p.select) openNote(room.browsing.album.id);
+      } else if (p.select) {
+        raycaster.setFromCamera(centre, camera);
+        tap();
+      }
       if (flight) {
         const k = 1 - Math.exp(-FLY_EASE * dt);
         camera.position.lerp(flight.eye, k);
@@ -328,10 +241,10 @@ async function main(): Promise<void> {
           flight = null;
           controls.enabled = true;
         }
-      } else walk.step();
+      } else walk.drive(p, dt);
       controls.update();
-    } else if (!room.browsing) walk.stepRoot(root, renderer.xr.getCamera());
-    move();
+    }
+    xr.update(dt);
     renderer.render(scene, camera);
   });
 }
