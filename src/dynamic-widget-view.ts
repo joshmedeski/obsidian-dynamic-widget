@@ -21,7 +21,6 @@ import {
   stripEventDateSuffix,
   toLocalIsoDate,
 } from "./calendar-events";
-import { VIEW_TYPE_AREA_GALAXY } from "./area-galaxy-view";
 import { FolderTriageView } from "./folder-triage-view";
 import { AreasView } from "./areas-view";
 import { HomeView, VIEW_TYPE_HOME } from "./home-view";
@@ -57,6 +56,7 @@ import { noteCover, noteRow } from "./note-row";
 import { dueOnDay, type Reminder } from "./reminder-list";
 import { fetchReminders, reminderNote, renderReminderRows } from "./reminders";
 
+const AREA_GALAXY_VIEW = "area-galaxy-view";
 export const VIEW_TYPE_DYNAMIC_WIDGET = "dynamic-widget-view";
 const VIEW_BULLETS: Record<string, string> = {
   [VIEW_TYPE_HOME]: "🏠",
@@ -1580,7 +1580,7 @@ export class DynamicWidgetView extends ItemView {
     this.contentEl.empty();
 
     const mainView = this.app.workspace.getMostRecentLeaf()?.view;
-    if (mainView?.getViewType() === VIEW_TYPE_AREA_GALAXY) return;
+    if (mainView?.getViewType() === AREA_GALAXY_VIEW) return;
     if (mainView instanceof FolderTriageView) {
       mainView.renderQueue(this.contentEl);
       return;

@@ -1,20 +1,5 @@
-import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
 
-import { AreaGalaxyView, VIEW_TYPE_AREA_GALAXY } from './area-galaxy-view';
-import { AreaCityView, VIEW_TYPE_AREA_CITY } from './area-city-view';
-import { AreaLibraryView, VIEW_TYPE_AREA_LIBRARY } from './area-library-view';
-import { registerGalaxyRoutes } from './galaxy-server';
-import { createCoverCache } from './cover-cache';
-import { createCollections } from './collections-data';
-import { CollectionSortView, openCollectionPicker, SORT_ALL, VIEW_TYPE_COLLECTION_SORT } from './collection-sort-view';
-import { shootRooms } from './room-shots';
-import { collectRecordRoomData } from './record-room-data';
-import { RecordRoomView, VIEW_TYPE_RECORD_ROOM } from './record-room-view';
-import { collectVideoStoreData } from './video-store-data';
-import { collectLibraryData } from './library-data';
-import { LibraryView, VIEW_TYPE_LIBRARY } from './library-view';
-import { VideoStoreView, VIEW_TYPE_VIDEO_STORE } from './video-store-view';
-import { AreaGraphView, VIEW_TYPE_AREA_GRAPH } from './area-graph-view';
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
 import { AreasView, folderCounter, renderCounts, VIEW_TYPE_AREAS } from './areas-view';
@@ -44,24 +29,18 @@ import { dayFileNameRegex, FOLDER_ICONS, formatDayNoteTitle, isFilePrivate, note
 
 interface PluginData {
   privateMode: boolean;
-  tmdbKey: string;
 }
 
-const DEFAULT_DATA: PluginData = { privateMode: false, tmdbKey: '' };
-
-const COVER_WARM_DELAY_MS = 5000;
+const DEFAULT_DATA: PluginData = { privateMode: false };
 
 export default class DynamicWidgetPlugin extends Plugin {
   private editorFooter = new EditorFooter();
   privateMode = false;
-  tmdbKey = '';
   private statusBarEl: HTMLElement | null = null;
 
   async onload() {
     const data = (await this.loadData()) as PluginData | null;
     this.privateMode = data?.privateMode ?? DEFAULT_DATA.privateMode;
-    this.tmdbKey = data?.tmdbKey ?? DEFAULT_DATA.tmdbKey;
-    this.addSettingTab(new DynamicWidgetSettingTab(this.app, this));
 
     this.editorFooter.attach(this);
 
@@ -107,49 +86,6 @@ export default class DynamicWidgetPlugin extends Plugin {
       (leaf) => new AreaTableView(leaf, this)
     );
 
-    this.registerView(
-      VIEW_TYPE_AREA_GRAPH,
-      (leaf) => new AreaGraphView(leaf)
-    );
-
-    this.registerView(VIEW_TYPE_AREA_GALAXY, (leaf) => new AreaGalaxyView(leaf));
-    this.registerView(VIEW_TYPE_AREA_CITY, (leaf) => new AreaCityView(leaf));
-    this.registerView(VIEW_TYPE_AREA_LIBRARY, (leaf) => new AreaLibraryView(leaf));
-    const pluginDir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
-    const covers = createCoverCache(this.app, pluginDir);
-    const collections = createCollections(this.app, pluginDir, () => this.tmdbKey, covers);
-    registerGalaxyRoutes(this, covers, collections);
-    const shoot = () => shootRooms(this.app, pluginDir, covers, collections);
-    this.addCommand({ id: 'regenerate-room-screenshots', name: 'Regenerate room screenshots', callback: () => void shoot() });
-    this.registerView(VIEW_TYPE_RECORD_ROOM, (leaf) => new RecordRoomView(leaf, covers));
-    this.registerView(VIEW_TYPE_VIDEO_STORE, (leaf) => new VideoStoreView(leaf, covers, collections));
-    this.registerView(
-      VIEW_TYPE_COLLECTION_SORT,
-      (leaf) => new CollectionSortView(leaf, collections, () => void this.activateVideoStoreView()),
-    );
-    const sortCollection = async (path: string) => {
-      const leaf = this.app.workspace.getLeaf('tab');
-      await leaf.setViewState({ type: VIEW_TYPE_COLLECTION_SORT, state: { path }, active: true });
-      this.app.workspace.revealLeaf(leaf);
-    };
-    this.addCommand({
-      id: 'sort-collection',
-      name: 'Sort Collection…',
-      callback: () => openCollectionPicker(this.app, collections, (collection) => void sortCollection(collection.file.path)),
-    });
-    this.addCommand({ id: 'sort-all-collections', name: 'Sort All Collections', callback: () => void sortCollection(SORT_ALL) });
-    this.registerView(VIEW_TYPE_LIBRARY, (leaf) => new LibraryView(leaf, covers));
-    this.app.workspace.onLayoutReady(() => {
-      const timer = window.setTimeout(() => {
-        const files = [...collectRecordRoomData(this.app).albums, ...collectVideoStoreData(this.app).videos, ...collectLibraryData(this.app).books].flatMap((a) => {
-          const file = a.cover ? this.app.vault.getFileByPath(a.cover) : null;
-          return file ? [file] : [];
-        });
-        void covers.warm(files).then(shoot);
-      }, COVER_WARM_DELAY_MS);
-      this.register(() => window.clearTimeout(timer));
-    });
-
     // Register the someday maybe view
     this.registerView(
       VIEW_TYPE_SOMEDAY_MAYBE,
@@ -180,16 +116,6 @@ export default class DynamicWidgetPlugin extends Plugin {
     };
     this.registerEvent(this.app.workspace.on('layout-change', replaceEmptyTabs));
     this.app.workspace.onLayoutReady(replaceEmptyTabs);
-
-    const syncGalaxyBackdrop = () =>
-      activeDocument.body.toggleClass(
-        'area-galaxy-active',
-        this.app.workspace.getMostRecentLeaf()?.view.getViewType() === VIEW_TYPE_AREA_GALAXY,
-      );
-    this.registerEvent(this.app.workspace.on('active-leaf-change', syncGalaxyBackdrop));
-    this.registerEvent(this.app.workspace.on('layout-change', syncGalaxyBackdrop));
-    this.app.workspace.onLayoutReady(syncGalaxyBackdrop);
-    this.register(() => activeDocument.body.removeClass('area-galaxy-active'));
 
     // Intercept private file opens
     this.registerEvent(
@@ -275,62 +201,6 @@ export default class DynamicWidgetPlugin extends Plugin {
       },
     });
 
-    this.addCommand({
-      id: 'open-area-graph-view',
-      name: 'Open Area Graph',
-      callback: () => {
-        this.activateAreaGraphView();
-      },
-    });
-
-    this.addCommand({
-      id: 'open-area-galaxy-view',
-      name: 'Open Area Galaxy',
-      callback: () => {
-        void this.activateAreaGalaxyView();
-      },
-    });
-
-    this.addCommand({
-      id: 'open-area-city-view',
-      name: 'Open Area City',
-      callback: () => {
-        void this.openViewInTab(VIEW_TYPE_AREA_CITY);
-      },
-    });
-
-    this.addCommand({
-      id: 'open-area-library-view',
-      name: 'Open Area Library',
-      callback: () => {
-        void this.openViewInTab(VIEW_TYPE_AREA_LIBRARY);
-      },
-    });
-
-    this.addCommand({
-      id: 'open-record-room-view',
-      name: 'Open Record Room',
-      callback: () => {
-        void this.activateRecordRoomView();
-      },
-    });
-
-    this.addCommand({
-      id: 'open-library-view',
-      name: 'Open Library',
-      callback: () => {
-        void this.activateLibraryView();
-      },
-    });
-
-    this.addCommand({
-      id: 'open-video-store-view',
-      name: 'Open Video Store',
-      callback: () => {
-        void this.activateVideoStoreView();
-      },
-    });
-
     // Add command to open someday maybe view
     this.addCommand({
       id: 'open-someday-maybe-view',
@@ -368,7 +238,7 @@ export default class DynamicWidgetPlugin extends Plugin {
   }
 
   async savePluginData(): Promise<void> {
-    await this.saveData({ privateMode: this.privateMode, tmdbKey: this.tmdbKey } satisfies PluginData);
+    await this.saveData({ privateMode: this.privateMode } satisfies PluginData);
   }
 
   private isFilePrivateCheck(file: TFile): boolean {
@@ -524,45 +394,6 @@ export default class DynamicWidgetPlugin extends Plugin {
     this.app.workspace.revealLeaf(leaf);
   }
 
-  async activateAreaGraphView() {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({
-      type: VIEW_TYPE_AREA_GRAPH,
-      active: true,
-    });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async activateAreaGalaxyView() {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({ type: VIEW_TYPE_AREA_GALAXY, active: true });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async openViewInTab(type: string) {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({ type, active: true });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async activateRecordRoomView() {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({ type: VIEW_TYPE_RECORD_ROOM, active: true });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async activateVideoStoreView() {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({ type: VIEW_TYPE_VIDEO_STORE, active: true });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async activateLibraryView() {
-    const leaf = this.app.workspace.getLeaf('tab');
-    await leaf.setViewState({ type: VIEW_TYPE_LIBRARY, active: true });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
   async activateNutilitiView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_NUTILITI, active: true });
@@ -646,28 +477,5 @@ export default class DynamicWidgetPlugin extends Plugin {
     // reload and rebuilds the views once onload re-registers the view types --
     // that is what lets Hot-Reload swap in a new build without the sidebar
     // disappearing. Detaching here would close the user's panes on every save.
-  }
-}
-
-class DynamicWidgetSettingTab extends PluginSettingTab {
-  constructor(
-    app: App,
-    private plugin: DynamicWidgetPlugin,
-  ) {
-    super(app, plugin);
-  }
-
-  display(): void {
-    this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName('TMDB key')
-      .setDesc('API key or read access token from themoviedb.org, used for video store collections.')
-      .addText((text) => {
-        text.inputEl.type = 'password';
-        text.setValue(this.plugin.tmdbKey).onChange(async (value) => {
-          this.plugin.tmdbKey = value.trim();
-          await this.plugin.savePluginData();
-        });
-      });
   }
 }

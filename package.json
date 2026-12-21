@@ -3,29 +3,17 @@
   "private": true,
   "scripts": {
     "dev": "vite build --watch --mode development",
-    "build": "npm run check && vite build --mode production && vite build -c vite.web.config.ts --mode production && WEB_ENTRY=records vite build -c vite.web.config.ts --mode production && WEB_ENTRY=videos vite build -c vite.web.config.ts --mode production && WEB_ENTRY=library vite build -c vite.web.config.ts --mode production && WEB_ENTRY=city vite build -c vite.web.config.ts --mode production && WEB_ENTRY=area-library vite build -c vite.web.config.ts --mode production",
+    "build": "npm run check && vite build --mode production",
     "check": "tsc -noEmit -skipLibCheck",
-    "test": "node --no-warnings scripts/check-area-graph.ts && node --no-warnings scripts/check-area-galaxy.ts && node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-reminder-list.ts && node --no-warnings scripts/check-nutiliti-work.ts && node --no-warnings scripts/check-record-room.ts && node --no-warnings scripts/check-video-store.ts && node --no-warnings scripts/check-library.ts && node --no-warnings scripts/check-area-city.ts && node --no-warnings scripts/check-area-library.ts && node --no-warnings scripts/check-first-person.ts",
-    "dev:web": "vite build -c vite.web.config.ts --watch --mode development",
-    "dev:records": "WEB_ENTRY=records vite build -c vite.web.config.ts --watch --mode development",
-    "dev:videos": "WEB_ENTRY=videos vite build -c vite.web.config.ts --watch --mode development",
-    "dev:library": "WEB_ENTRY=library vite build -c vite.web.config.ts --watch --mode development",
-    "dev:city": "WEB_ENTRY=city vite build -c vite.web.config.ts --watch --mode development",
-    "dev:area-library": "WEB_ENTRY=area-library vite build -c vite.web.config.ts --watch --mode development"
+    "test": "node --no-warnings scripts/check-month-grid.ts && node --no-warnings scripts/check-reminder-list.ts && node --no-warnings scripts/check-nutiliti-work.ts"
   },
   "devDependencies": {
-    "@types/d3-force": "^3.0.10",
     "@types/node": "20.19.4",
-    "@types/three": "^0.187.0",
     "builtin-modules": "^5.0.0",
     "obsidian": "latest",
     "tslib": "^2.8.1",
     "typescript": "^5.9.2",
     "vite": "^7.1.2",
     "vite-plugin-static-copy": "^3.1.1"
-  },
-  "dependencies": {
-    "d3-force": "^3.0.1",
-    "three": "^0.187.0"
   }
 }
