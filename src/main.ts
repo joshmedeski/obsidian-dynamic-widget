@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, MarkdownView, Plugin, PluginSettingTab, Setting, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 import { AreaTableView, VIEW_TYPE_AREA_TABLE } from './area-table-view';
 import { AreaTriageView, VIEW_TYPE_AREA_TRIAGE } from './area-triage-view';
@@ -31,6 +31,7 @@ interface PluginData {
   privateMode: boolean;
   folders?: Partial<Record<FolderRole, string>>;
   order?: FolderRole[];
+  sidebarTabs?: boolean;
 }
 
 const DEFAULT_DATA: PluginData = { privateMode: false };
@@ -38,6 +39,7 @@ const DEFAULT_DATA: PluginData = { privateMode: false };
 export default class DynamicWidgetPlugin extends Plugin {
   private editorFooter = new EditorFooter();
   privateMode = false;
+  sidebarTabs = false;
   private statusBarEl: HTMLElement | null = null;
 
   async onload() {
@@ -45,6 +47,10 @@ export default class DynamicWidgetPlugin extends Plugin {
     this.privateMode = data?.privateMode ?? DEFAULT_DATA.privateMode;
     Object.assign(FOLDERS, data?.folders);
     if (data?.order) ORDER.splice(0, ORDER.length, ...data.order.filter((role) => ROLES.includes(role)));
+    this.sidebarTabs = data?.sidebarTabs ?? false;
+    document.body.toggleClass('dw-sidebar-tabs', this.sidebarTabs);
+    this.register(() => document.body.removeClass('dw-sidebar-tabs'));
+    this.addSettingTab(new DynamicWidgetSettingTab(this.app, this));
 
     this.editorFooter.attach(this);
 
@@ -246,7 +252,7 @@ export default class DynamicWidgetPlugin extends Plugin {
       ROLES.filter((role) => FOLDERS[role] !== DEFAULT_FOLDERS[role]).map((role) => [role, FOLDERS[role]]),
     );
     const order = ORDER.join() === DEFAULT_ORDER.join() ? undefined : [...ORDER];
-    await this.saveData({ privateMode: this.privateMode, folders, order } satisfies PluginData);
+    await this.saveData({ privateMode: this.privateMode, folders, order, sidebarTabs: this.sidebarTabs } satisfies PluginData);
   }
 
   async setLayout({ folders, order }: { folders?: Partial<Record<FolderRole, string>>; order?: FolderRole[] }): Promise<void> {
@@ -254,6 +260,13 @@ export default class DynamicWidgetPlugin extends Plugin {
     if (order) ORDER.splice(0, ORDER.length, ...order);
     await this.savePluginData();
     this.renderNoteTitles();
+    this.refreshViews();
+  }
+
+  async setSidebarTabs(enabled: boolean): Promise<void> {
+    this.sidebarTabs = enabled;
+    document.body.toggleClass('dw-sidebar-tabs', enabled);
+    await this.savePluginData();
     this.refreshViews();
   }
 
@@ -296,57 +309,24 @@ export default class DynamicWidgetPlugin extends Plugin {
   }
 
   private refreshViews(): void {
-    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_DYNAMIC_WIDGET);
-    for (const leaf of leaves) {
-      const view = leaf.view as DynamicWidgetView;
-      view.refreshContent();
-    }
-
-    // Re-render editor footer
     this.editorFooter.refresh();
-
-    // Re-render areas view
-    const areasLeaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_AREAS);
-    for (const leaf of areasLeaves) {
-      (leaf.view as AreasView).refreshContent();
-    }
-
-    // Re-render area triage view
-    const triageLeaves = this.app.workspace.getLeavesOfType(
+    const types = [
+      VIEW_TYPE_DYNAMIC_WIDGET,
+      VIEW_TYPE_AREAS,
       VIEW_TYPE_AREA_TRIAGE,
-    );
-    for (const leaf of triageLeaves) {
-      (leaf.view as AreaTriageView).refreshContent();
-    }
-
-    for (const leaf of this.app.workspace.getLeavesOfType(
       VIEW_TYPE_FOLDER_TRIAGE,
-    )) {
-      (leaf.view as FolderTriageView).refreshContent();
-    }
-
-    // Re-render area table view
-    const tableLeaves = this.app.workspace.getLeavesOfType(
       VIEW_TYPE_AREA_TABLE,
-    );
-    for (const leaf of tableLeaves) {
-      (leaf.view as AreaTableView).refreshContent();
-    }
-
-    for (const type of [VIEW_TYPE_HOME, VIEW_TYPE_NUTILITI]) {
+      VIEW_TYPE_HOME,
+      VIEW_TYPE_NUTILITI,
+      VIEW_TYPE_SOMEDAY_MAYBE,
+    ];
+    for (const type of types) {
       for (const leaf of this.app.workspace.getLeavesOfType(type)) {
-        (leaf.view as HomeView).refreshContent();
+        (leaf.view as { refreshContent?: () => void }).refreshContent?.();
       }
     }
-
-    // Re-render someday maybe view
-    const somedayLeaves = this.app.workspace.getLeavesOfType(
-      VIEW_TYPE_SOMEDAY_MAYBE,
-    );
-    for (const leaf of somedayLeaves) {
-      (leaf.view as SomedayMaybeView).refreshContent();
-    }
   }
+
 
   private updateStatusBar(): void {
     if (!this.statusBarEl) return;
@@ -497,5 +477,21 @@ export default class DynamicWidgetPlugin extends Plugin {
     // reload and rebuilds the views once onload re-registers the view types --
     // that is what lets Hot-Reload swap in a new build without the sidebar
     // disappearing. Detaching here would close the user's panes on every save.
+  }
+}
+
+class DynamicWidgetSettingTab extends PluginSettingTab {
+  constructor(app: App, private plugin: DynamicWidgetPlugin) {
+    super(app, plugin);
+  }
+
+  display(): void {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName('Tabs in sidebar')
+      .setDesc("Hide Obsidian's tab bar and list open tabs in the Dynamic Widget sidebar instead.")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.sidebarTabs).onChange((value) => void this.plugin.setSidebarTabs(value)),
+      );
   }
 }

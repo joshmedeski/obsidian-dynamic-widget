@@ -539,6 +539,7 @@ export class DynamicWidgetView extends ItemView {
   }
 
   private renderOpenTabs(): void {
+    if (!this.plugin.sidebarTabs) return;
     const current = this.app.workspace.getMostRecentLeaf();
     const sectionEl = this.contentEl.createEl("section");
     sectionEl.createEl("h3", { text: "🗂️ Tabs" });

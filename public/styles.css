@@ -126,11 +126,11 @@
   opacity: 1;
 }
 
-.workspace-split.mod-root .workspace-tab-header-container {
+.dw-sidebar-tabs .workspace-split.mod-root .workspace-tab-header-container {
   display: none;
 }
 
-.workspace-split.mod-root .workspace-leaf-content .view-header {
+.dw-sidebar-tabs .workspace-split.mod-root .workspace-leaf-content .view-header {
   height: var(--header-height);
   padding-block: 0;
 }
