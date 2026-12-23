@@ -10,6 +10,7 @@ PARA-oriented views for navigating a second brain.
 | Dynamic Widget | `Open Dynamic Widget` | Context for the active note: calendar, cover art, related notes, and a footer of resolved links. |
 | Areas | `Open Areas` | Your Areas hierarchy, styled from folder emoji, with inline header tags. |
 | Someday Maybe | `Open Someday Maybe` | The someday/maybe backlog, sorted by modified time. |
+| Vault Breakdown | `Open Vault Breakdown` | A live pie chart and table of every note by top-level folder. |
 | Private Note | `Toggle Private Mode` | A dedicated leaf for notes you don't want on screen by default. |
 
 The widget follows the active file — if a note is moved or renamed, the sidebar

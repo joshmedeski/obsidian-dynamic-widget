@@ -17,7 +17,7 @@ TMDB collections and the Area Graph moved to `~/c/ob/3d-playground`
 | `npm run dev` | Vite in watch mode. Writes `build/` with inline sourcemaps, no minification, no type-check. |
 | `npm run check` | `tsc -noEmit -skipLibCheck` type-checks the TypeScript sources. No emit. |
 | `npm run build` | `npm run check`, then a minified production bundle. This is the gate before committing. |
-| `npm test` | Runs `scripts/check-month-grid.ts`, `scripts/check-reminder-list.ts` and `scripts/check-inherit.ts`, assert-based checks of the calendar month grid, reminder parsing and icon inheritance. |
+| `npm test` | Runs `scripts/check-month-grid.ts`, `scripts/check-reminder-list.ts`, `scripts/check-inherit.ts` and `scripts/check-vault-breakdown.ts`, assert-based checks of the calendar month grid, reminder parsing, icon inheritance and vault folder counts. |
 
 - `node_modules/` is gitignored; `package-lock.json` **is** committed.
 - `"private": true` — there is no `npm publish`. Obsidian's plugin loader is the only consumer.
@@ -184,6 +184,17 @@ the areas of whichever note claims its calendar in a `calendars:` frontmatter
 list. Calendars hidden in settings (`HIDDEN_CALENDARS`) are dropped in
 `parseEvents`, so they vanish everywhere. Grid and day-bucketing live in `src/month-grid.ts` (no `obsidian`
 import, checked by `npm test`). Multi-day events appear on every day they cover.
+
+## Vault breakdown
+
+**Open Vault Breakdown** opens `src/vault-breakdown-view.ts`: a pie and table of
+every Markdown file by top-level folder, re-rendered on vault create, delete and
+rename. It counts by folder only: never by `type`, and nothing is excluded.
+Grouping lives in `src/vault-breakdown.ts` (no `obsidian` import, checked by
+`npm test`). `SLICE_FOLDERS` fixes which folders get a slice and in what order;
+the rest fold into Other in the pie but keep their table rows. The order keeps
+similar colors from touching for colorblind readers, so re-check adjacent pairs
+in both themes before changing it or the `--slice-*` colors in `styles.css`.
 
 ## Releases
 

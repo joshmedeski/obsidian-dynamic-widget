@@ -1782,3 +1782,154 @@ h4.dynamic-widget-time-group-label:first-of-type {
 .dw-calendar-hidden .setting-item-info {
   opacity: 0.5;
 }
+
+.vault-breakdown-view {
+  --slice-projects: #257de0;
+  --slice-resources: #f47230;
+  --slice-relationships: #00b894;
+  --slice-days: #f2a600;
+  --slice-archives: #ee7fac;
+  --slice-events: #008a17;
+  --slice-other: #8c8c8c;
+}
+
+.theme-dark .vault-breakdown-view {
+  --slice-projects: #338ced;
+  --slice-resources: #e76624;
+  --slice-relationships: #00a888;
+  --slice-days: #d28e05;
+  --slice-archives: #e24d8b;
+  --slice-events: #0aac23;
+}
+
+.vault-breakdown-view [data-slice="Projects"] {
+  --slice-color: var(--slice-projects);
+}
+
+.vault-breakdown-view [data-slice="Resources"] {
+  --slice-color: var(--slice-resources);
+}
+
+.vault-breakdown-view [data-slice="Relationships"] {
+  --slice-color: var(--slice-relationships);
+}
+
+.vault-breakdown-view [data-slice="Days"] {
+  --slice-color: var(--slice-days);
+}
+
+.vault-breakdown-view [data-slice="Archives"] {
+  --slice-color: var(--slice-archives);
+}
+
+.vault-breakdown-view [data-slice="Events"] {
+  --slice-color: var(--slice-events);
+}
+
+.vault-breakdown-view [data-slice="Other"] {
+  --slice-color: var(--slice-other);
+}
+
+.vault-breakdown-content {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--size-4-6) 0;
+}
+
+.vault-breakdown-content h2,
+.vault-breakdown-content p {
+  margin: 0;
+}
+
+.vault-breakdown-content .vault-breakdown-total {
+  color: var(--text-muted);
+}
+
+.vault-breakdown-content .vault-breakdown-note {
+  margin-top: var(--size-4-4);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.vault-breakdown-chart {
+  position: relative;
+  max-width: 520px;
+  margin: var(--size-4-6) auto;
+}
+
+.vault-breakdown-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.vault-breakdown-chart path {
+  fill: var(--slice-color);
+  stroke: var(--background-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  outline: none;
+  transition: opacity 150ms;
+}
+
+.vault-breakdown-chart svg:has(path:hover) path:not(:hover),
+.vault-breakdown-chart svg:not(:has(path:hover)):has(path:focus-visible) path:not(:focus-visible) {
+  opacity: 0.45;
+}
+
+.vault-breakdown-chart text {
+  fill: var(--text-normal);
+  font-size: 15px;
+  font-weight: var(--font-semibold);
+}
+
+.vault-breakdown-chart .vault-breakdown-share {
+  fill: var(--text-muted);
+  font-weight: var(--font-normal);
+}
+
+.vault-breakdown-tip {
+  position: absolute;
+  z-index: var(--layer-tooltip);
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: var(--text-normal);
+  color: var(--background-primary);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.vault-breakdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-breakdown-table th,
+.vault-breakdown-table td {
+  padding: var(--size-4-2) 0 var(--size-4-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-weight: var(--font-normal);
+  text-align: right;
+}
+
+.vault-breakdown-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.vault-breakdown-table thead th {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.vault-breakdown-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: var(--size-4-2);
+  border-radius: 3px;
+  background: var(--slice-color);
+}

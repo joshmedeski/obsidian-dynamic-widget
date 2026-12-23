@@ -26,6 +26,7 @@ import {
   SomedayMaybeView,
   VIEW_TYPE_SOMEDAY_MAYBE,
 } from './someday-maybe-view';
+import { VaultBreakdownView, VIEW_TYPE_VAULT_BREAKDOWN } from './vault-breakdown-view';
 import { CALENDAR_AREAS, dayFileNameRegex, DEFAULT_FOLDERS, DEFAULT_ORDER, ORDER, FOLDER_ICONS, FOLDERS, type FolderRole, ROLES, roleOfFolder, formatDayNoteTitle, isFilePrivate, noteBullet, inFolder } from './utils';
 
 interface PluginData {
@@ -110,6 +111,7 @@ export default class DynamicWidgetPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_HOME, (leaf) => new HomeView(leaf, this));
     this.registerView(VIEW_TYPE_CALENDAR_MONTH, (leaf) => new CalendarMonthView(leaf, this));
+    this.registerView(VIEW_TYPE_VAULT_BREAKDOWN, (leaf) => new VaultBreakdownView(leaf));
 
     const replaceEmptyTabs = () => {
       const homes: WorkspaceLeaf[] = [];
@@ -205,6 +207,14 @@ export default class DynamicWidgetPlugin extends Plugin {
       name: 'Open Calendar',
       callback: () => {
         void this.activateCalendarView();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-vault-breakdown-view',
+      name: 'Open Vault Breakdown',
+      callback: () => {
+        void this.activateVaultBreakdownView();
       },
     });
 
@@ -407,6 +417,12 @@ export default class DynamicWidgetPlugin extends Plugin {
   async activateCalendarView() {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_CALENDAR_MONTH, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateVaultBreakdownView() {
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_VAULT_BREAKDOWN, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 
