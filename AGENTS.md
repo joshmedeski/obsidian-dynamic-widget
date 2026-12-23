@@ -141,8 +141,8 @@ the sidebar heading picks any other folder. The folder is view state
 `inbox-triage-view` so existing panes keep working. The queue is ordered by the
 area tree: a depth-first walk of `getAreaHierarchy` (top-level `priority`, then
 children), each note ranked by its best area, oldest `ctime` breaking ties,
-area-less notes last. Keys live in the `ROUTES` table — each is a folder plus
-an optional `type` it overwrites. A note is "filed" once it is outside the
+area-less notes last. Keys live in the `ROUTES` table — each is a
+folder, and filing only moves the note, never touching its frontmatter. A note is "filed" once it is outside the
 triaged folder; it stays in the queue struck through, so pressing the source
 folder's key moves it back. `d` trashes through `fileManager.trashFile` after a
 confirm modal. While the view is the most recent main leaf, the Dynamic Widget

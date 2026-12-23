@@ -44,16 +44,15 @@ interface Route {
   key: string;
   label: string;
   role: FolderRole;
-  type?: string;
 }
 
 const ROUTES: Route[] = [
-  { key: "a", label: "Active", role: "active", type: "project" },
-  { key: "w", label: "Waiting For", role: "waiting", type: "project" },
-  { key: "s", label: "Someday Maybe", role: "someday", type: "project" },
-  { key: "r", label: "Resource", role: "resources", type: "resource" },
-  { key: "p", label: "Person", role: "relationships", type: "relationship" },
-  { key: "g", label: "Goal", role: "goals", type: "goal" },
+  { key: "a", label: "Active", role: "active" },
+  { key: "w", label: "Waiting For", role: "waiting" },
+  { key: "s", label: "Someday Maybe", role: "someday" },
+  { key: "r", label: "Resource", role: "resources" },
+  { key: "p", label: "Person", role: "relationships" },
+  { key: "g", label: "Goal", role: "goals" },
   { key: "m", label: "Event", role: "events" },
   { key: "e", label: "Archive", role: "archives" },
   { key: "i", label: "Inbox", role: "inbox" },
@@ -506,11 +505,6 @@ export class FolderTriageView extends ItemView {
     }
 
     try {
-      if (route.type) {
-        await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-          frontmatter.type = route.type;
-        });
-      }
       await this.app.fileManager.renameFile(file, destination);
       this.filed.set(file, folder);
       new Notice(`${file.basename} → ${folder}`);
